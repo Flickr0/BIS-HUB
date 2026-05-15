@@ -14,11 +14,7 @@ An integrated application dedicated to Business Information Systems (BIS) studen
 | :---: | :---: | :---: |
 | ![Screen 4](assets/screenshots/screen4.png) | ![Screen 5](assets/screenshots/screen5.png) | ![Screen 6](assets/screenshots/screen6.png) |
 
-> [!TIP]
-> **How to add your own screenshots:**
-> 1. Create a folder named `screenshots` inside the `assets` directory.
-> 2. Add your images there (e.g., `screen1.png`, `screen2.png`, etc.).
-> 3. GitHub will automatically render them in the table above.
+
 
 ---
 
