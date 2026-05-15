@@ -1,0 +1,897 @@
+## PROJECT AUDIT REPORT
+
+SUMMARY:
+
+* Total Issues: 30
+* Critical: 6
+* High: 8
+* Medium: 13
+* Low: 3
+
+AUDIT DATE:
+
+* 2026-04-17
+
+PROJECT SCOPE DETECTED:
+
+* Flutter App: lib, android, ios, web, windows, macos, linux
+* Backend: backend, Python FastAPI with SQLAlchemy, Supabase storage, SQLAdmin
+* Web Dashboard: admin-dashboard, React 18 + Vite + Tailwind + Axios
+* Config and Meta: pubspec.yaml, backend/requirements.txt, admin-dashboard/package.json, admin-dashboard/package-lock.json, platform manifests, Dockerfile, Procfile, docs, build artifacts
+
+STATIC ANALYSIS AND DEPENDENCY CHECKS RUN:
+
+* flutter analyze --no-pub: 21 analyzer issues found, mostly deprecated Flutter APIs plus unused declarations.
+* flutter pub outdated: 25 locked packages are older than available versions; 9 dependencies are constrained below resolvable latest versions.
+* npm audit --json: 6 vulnerabilities found in admin-dashboard dependency tree: 3 high, 3 moderate.
+* npm outdated --json: axios, vite, React, React Router, Tailwind, PostCSS and related packages are behind current releases.
+* pip-audit: unavailable in this environment. Python dependency vulnerability certainty is reduced because backend/requirements.txt has no pinned versions.
+
+PRIMARY FAILURE CONDITIONS FOUND:
+
+* Hardcoded secret: Groq API key embedded in Flutter client code.
+* Open authentication/admin surfaces: SQLAdmin is mounted without authentication; multiple /admin routes lack effective auth.
+* Database exposure risk: test_routes.db and generated pyc/dist artifacts are tracked by git.
+* Crash-prone logic: password reset raw SQL can break under SQLAlchemy 2; seed-subs endpoint contains a tuple increment bug.
+* Missing critical protection: no rate limiting, JWT expiry, or secure mobile/web token storage.
+
+---
+
+## DETAILED FINDINGS
+
+[ISSUE-001]
+Severity: CRITICAL
+Category: SECURITY
+File: lib/core/features/assistant/services/assistant_api_service.dart
+
+Problem:
+A Groq API key is hardcoded into the Flutter client through String.fromEnvironment's defaultValue.
+
+Impact:
+Anyone with the APK, web bundle, source tree, logs, or reverse-engineered binary can extract and abuse the provider key. This can cause account takeover of the AI quota, billing abuse, service suspension, and unauthorized use of the provider account.
+
+Root cause:
+The assistant service talks directly to the AI provider from the client and embeds a fallback secret:
+
+Code snippet:
+```
+29: defaultValue:
+30:     "gsk_vLPd...REDACTED...",
+```
+
+Fix recommendation:
+Revoke this key immediately. Remove all client-side provider secrets. Route AI requests through the backend, keep the provider key in server-side secret storage, enforce user auth/rate limits server-side, and build clients with no fallback secret.
+
+---
+
+[ISSUE-002]
+Severity: CRITICAL
+Category: SECURITY
+File: backend/admin_panel.py
+
+Problem:
+SQLAdmin is mounted without an authentication backend.
+
+Impact:
+The SQLAdmin interface can expose model browsing and CRUD-style admin functionality over /admin without app-level authentication. This includes users, notes, orders, forum content, and notifications.
+
+Root cause:
+The setup creates Admin(app, engine) directly:
+
+Code snippet:
+```
+60:def setup_admin(app):
+61:    admin = Admin(app, engine)
+62:    admin.add_view(UserAdmin)
+```
+
+Fix recommendation:
+Require SQLAdmin authentication_backend tied to the same require_admin/require_owner policy, or remove SQLAdmin from production entirely. If retained, isolate it behind VPN/IP allowlists and production auth middleware.
+
+---
+
+[ISSUE-003]
+Severity: CRITICAL
+Category: SECURITY
+File: backend/main.py
+
+Problem:
+The owner role is granted by a hardcoded default university ID.
+
+Impact:
+If an attacker can register or control a user with university_id 20266197, that account becomes owner and can make or remove admins. This is a full privilege-escalation path.
+
+Root cause:
+Owner identity falls back to a fixed public identifier instead of a required secret environment configuration:
+
+Code snippet:
+```
+369:DEFAULT_OWNER_UNIVERSITY_ID = "20266197"
+370:OWNER_UNIVERSITY_ID = (
+371:    os.getenv("APP_OWNER_UNIVERSITY_ID") or DEFAULT_OWNER_UNIVERSITY_ID
+372:).strip()
+```
+
+Fix recommendation:
+Remove the default owner ID. Require APP_OWNER_USER_ID or APP_OWNER_UNIVERSITY_ID at startup, reserve that identifier during registration, and fail closed if owner configuration is missing.
+
+---
+
+[ISSUE-004]
+Severity: CRITICAL
+Category: SECURITY
+File: backend/main.py
+
+Problem:
+Several admin mutation routes appear to require admin access, but the dependency is placed inside the function body, so FastAPI never enforces it.
+
+Impact:
+Unauthenticated callers can create subjects, files, notes, forum subs, and seed forum subs. This allows unauthorized data modification and platform content poisoning.
+
+Root cause:
+`admin: User = Depends(require_admin)` is written after database writes instead of in the route signature.
+
+Affected routes and lines:
+```
+2369:/admin/study/subject
+2380:/admin/study/file
+2397:/admin/study/subject/add
+2409:/admin/study/file/add
+2424:/admin/notes/add
+2442:/admin/forum/sub/add
+2457:/admin/forum/seed-subs
+```
+
+Code snippet:
+```
+2370:def admin_add_subject(req: SubjectCreateRequest, db: Session = Depends(get_db)):
+2371:    s = StudySubject(year=req.year, term=req.term, name=req.name)
+2372:    db.add(s)
+2373:    db.commit()
+2374:    db.refresh(s),
+2375:    admin: User = Depends(require_admin)
+```
+
+Fix recommendation:
+Move admin dependencies into each function signature and add regression tests that unauthenticated, normal-user, admin, and owner requests get the correct status codes.
+
+---
+
+[ISSUE-005]
+Severity: CRITICAL
+Category: SECURITY
+File: backend/main.py
+
+Problem:
+Sensitive admin and destructive routes have no authentication dependency in their function signatures.
+
+Impact:
+Attackers can export note orders, list all orders, delete schedule items, delete forum comments, and send notifications without proving admin rights.
+
+Root cause:
+The routes only depend on get_db or have no dependency at all.
+
+Affected routes and lines:
+```
+1678:/admin/orders/export
+2320:/admin/notify
+2776:/schedule/{item_id}
+2791:/admin/orders
+2830:/admin/forum/comments/{comment_id}
+```
+
+Fix recommendation:
+Require require_admin for every /admin route and for destructive schedule routes. Add an application-level convention or router dependency so admin auth cannot be forgotten on individual handlers.
+
+---
+
+[ISSUE-006]
+Severity: CRITICAL
+Category: SECURITY
+File: backend/main.py
+
+Problem:
+Password reset exposes OTPs in API responses, stores OTPs in plaintext, lacks rate limiting, and reset tokens are not consumed after use.
+
+Impact:
+Anyone who can call forgot-password receives the OTP directly. Reset tokens can be reused after verification, enabling account takeover if a token is leaked or intercepted.
+
+Root cause:
+The development-only OTP response is still active and reset_password does not check expiry or mark the reset token used.
+
+Code snippet:
+```
+2578:    # temporary until SMS
+2579:    return {
+2580:        "message": "OTP sent",
+2581:        "otp_dev_only": code
+2582:    }
+...
+2657:        SELECT * FROM otp_codes
+2658:        WHERE reset_token = :token AND verified = 1
+...
+2671:    user.hashed_password = pwd_context.hash(new_password)
+2672:    db.commit()
+```
+
+Fix recommendation:
+Remove OTPs from responses, hash OTP codes at rest, enforce per-phone and per-IP rate limits, expire reset tokens, consume tokens atomically, and return generic messages for unknown phones.
+
+---
+
+[ISSUE-007]
+Severity: HIGH
+Category: SECURITY
+File: backend/main.py
+
+Problem:
+JWTs do not include expiration and SECRET_KEY is not validated at startup. The login cookie is also missing secure production flags.
+
+Impact:
+Stolen tokens remain valid indefinitely unless the user row is deleted or the secret changes. Missing startup validation can cause runtime auth failures. Cookies without secure settings can be exposed over non-HTTPS deployments.
+
+Root cause:
+Token payload only includes sub and iat; SECRET_KEY is read without a fail-fast check.
+
+Code snippet:
+```
+796:def create_token(user_id: int):
+797:    payload = {"sub": str(user_id), "iat": int(time.time())}
+798:    return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+...
+367:SECRET_KEY = os.getenv("SECRET_KEY")
+```
+
+Fix recommendation:
+Require a strong SECRET_KEY at startup, add exp/nbf/aud/iss claims, rotate tokens where needed, and set cookie flags such as secure=True and httponly=True with an explicit same-site policy.
+
+---
+
+[ISSUE-008]
+Severity: HIGH
+Category: SECURITY
+File: backend/main.py
+
+Problem:
+Authentication, password reset, and privileged bootstrap endpoints have no rate limiting or abuse controls.
+
+Impact:
+Attackers can brute-force passwords, enumerate phone numbers, spam OTP generation, guess setup secrets, and stress the backend.
+
+Root cause:
+No middleware or per-route throttling is configured for /auth/login, /auth/register, forgot-password, verify-otp, reset-password, or /setup/first-admin.
+
+Fix recommendation:
+Add IP/user/phone-based rate limiting, lockout/backoff policies, generic error messages for identity lookup flows, and alerting for repeated failures.
+
+---
+
+[ISSUE-009]
+Severity: HIGH
+Category: SECURITY
+File: backend/main.py
+
+Problem:
+Avatar upload reads the entire file into memory, trusts client filename/content type, does not enforce a size limit, and returns raw exception details.
+
+Impact:
+Large uploads can exhaust memory. Non-image payloads can be uploaded with image-like names or content types. Raw provider exceptions can leak infrastructure details.
+
+Root cause:
+The endpoint accepts any UploadFile, normalizes unsupported extensions to jpg, reads file.file.read(), and returns str(e) on provider failure.
+
+Code snippet:
+```
+853:    allowed_ext = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
+859:    if ext not in allowed_ext:
+860:        ext = ".jpg"
+872:    data = file.file.read()
+880:    except Exception as e:
+881:        raise HTTPException(status_code=500, detail=str(e))
+```
+
+Fix recommendation:
+Enforce max upload size, stream uploads where possible, verify actual image signatures, reject unknown types, scan or re-encode images, and return generic errors while logging details server-side.
+
+---
+
+[ISSUE-010]
+Severity: HIGH
+Category: SECURITY
+File: admin-dashboard/package-lock.json
+
+Problem:
+Current npm audit found 6 vulnerabilities in the dashboard dependency tree: 3 high and 3 moderate.
+
+Impact:
+The dashboard build chain and HTTP client include known vulnerabilities, including Axios denial of service, Axios SSRF-related advisories, Rollup arbitrary file write, Vite path traversal, esbuild dev server exposure, follow-redirects header leakage, and picomatch ReDoS.
+
+Root cause:
+The lockfile pins vulnerable versions:
+
+Code snippet:
+```
+1310: axios 1.13.4
+1623: esbuild 0.21.5
+1725: follow-redirects 1.15.11
+2200: picomatch 2.3.1
+2548: rollup 4.57.1
+2850: vite 5.4.21
+```
+
+References observed in npm audit:
+* https://github.com/advisories/GHSA-43fc-jf86-j433
+* https://github.com/advisories/GHSA-3p68-rc4w-qgx5
+* https://github.com/advisories/GHSA-fvcv-3m26-pcqx
+* https://github.com/advisories/GHSA-c2c7-rcm5-vvqj
+* https://github.com/advisories/GHSA-mw96-cpmx-2vgc
+* https://github.com/advisories/GHSA-4w7w-66w2-5vf9
+
+Fix recommendation:
+Run controlled dependency upgrades, regenerate package-lock.json, retest the admin dashboard, and keep npm audit in CI.
+
+---
+
+[ISSUE-011]
+Severity: HIGH
+Category: SECURITY
+File: android/app/build.gradle.kts
+
+Problem:
+The Android release build is configured to sign with debug keys.
+
+Impact:
+Release artifacts are not production-signable or trustworthy for distribution. Debug signing can allow accidental insecure releases and complicates update integrity.
+
+Root cause:
+The release build type uses signingConfigs.getByName("debug").
+
+Code snippet:
+```
+33:    buildTypes {
+34:        release {
+35:            // TODO: Add your own signing config for the release build.
+36:            // Signing with the debug keys for now
+37:            signingConfig = signingConfigs.getByName("debug")
+```
+
+Fix recommendation:
+Create a production keystore, inject signing config through CI secrets, and ensure release builds fail if production signing variables are missing.
+
+---
+
+[ISSUE-012]
+Severity: HIGH
+Category: SECURITY
+File: backend/requirements.txt
+
+Problem:
+Backend dependencies are completely unpinned.
+
+Impact:
+Every deploy can install different package versions, making builds non-reproducible and vulnerability results unreliable. A future breaking or compromised release can enter production without a code change.
+
+Root cause:
+Requirements list names only, with no exact versions or hashes.
+
+Code snippet:
+```
+1:fastapi
+2:uvicorn[standard]
+4:supabase
+6:sqlalchemy
+7:python-jose
+...
+20:openpyxl
+```
+
+Fix recommendation:
+Pin versions with a lock workflow such as pip-tools, Poetry, or uv. Use hashes for production installs and add pip-audit or OSV scanning in CI.
+
+---
+
+[ISSUE-013]
+Severity: HIGH
+Category: SECURITY
+File: backend/main.py
+
+Problem:
+The first-admin setup endpoint is internet-callable and accepts the setup secret as a query parameter.
+
+Impact:
+Secrets in URLs are commonly stored in logs, browser history, load balancers, and telemetry. Without rate limiting, attackers can attempt secret guessing. If the secret is exposed before an admin exists, privilege escalation is direct.
+
+Root cause:
+The endpoint is unauthenticated by design and uses query parameters for secret material.
+
+Code snippet:
+```
+2343:@app.post("/setup/first-admin")
+2344:def setup_first_admin(secret: str, university_id: str, db: Session = Depends(get_db)):
+2350:    SETUP_SECRET = os.environ["SETUP_SECRET"]
+```
+
+Fix recommendation:
+Remove the endpoint after bootstrap or gate it behind deployment-only controls. If it must exist, accept the secret in a body/header, rate-limit it, require an enabled setup mode, and log no secret-bearing URLs.
+
+---
+
+[ISSUE-014]
+Severity: HIGH
+Category: CODE_QUALITY
+File: backend/main.py
+
+Problem:
+Password reset uses raw SQL strings with Session.execute while SQLAlchemy is unpinned.
+
+Impact:
+With modern SQLAlchemy 2.x behavior, raw strings can raise runtime errors unless wrapped in text(). This can break forgot-password, verify-otp, and reset-password in production.
+
+Root cause:
+Several db.execute calls pass plain strings instead of sqlalchemy.text().
+
+Code snippet:
+```
+2553:    user = db.execute(
+2554:        "SELECT * FROM users WHERE phone = :phone",
+...
+2601:    otp = db.execute(
+2602:        """
+2603:        SELECT * FROM otp_codes
+```
+
+Fix recommendation:
+Use SQLAlchemy ORM queries or wrap textual SQL in text(). Pin SQLAlchemy and add backend integration tests for password reset.
+
+---
+
+[ISSUE-015]
+Severity: MEDIUM
+Category: SECURITY
+File: admin-dashboard/src/api/auth.js
+
+Problem:
+Admin access tokens are stored in localStorage.
+
+Impact:
+Any XSS or malicious browser extension can read the bearer token and impersonate an admin until the token is invalidated.
+
+Root cause:
+Login writes access_token directly to localStorage, and the Axios interceptor reads it back.
+
+Code snippet:
+```
+5:  localStorage.setItem("token", res.data.access_token);
+6:  localStorage.setItem("admin_user", JSON.stringify(res.data.user || {}));
+```
+
+Fix recommendation:
+Prefer secure HttpOnly cookies with CSRF protection, short token lifetimes, refresh-token rotation, and a CSP that reduces XSS exploitability.
+
+---
+
+[ISSUE-016]
+Severity: MEDIUM
+Category: SECURITY
+File: lib/core/storage/token_storage.dart
+
+Problem:
+Mobile auth tokens are persisted in SharedPreferences.
+
+Impact:
+SharedPreferences is not designed for secrets. Tokens can be exposed on rooted devices, backups, debug tooling, or compromised local storage.
+
+Root cause:
+TokenStorage persists the bearer token with prefs.setString.
+
+Code snippet:
+```
+57:  static Future<void> saveToken(String token) async {
+58:    final prefs = await _getPrefs();
+59:    await prefs.setString(_kTokenKey, token);
+```
+
+Fix recommendation:
+Use platform secure storage, reduce token lifetime, bind refresh flow to device/session context, and clear all user-scoped cached data on logout.
+
+---
+
+[ISSUE-017]
+Severity: MEDIUM
+Category: ARCHITECTURE
+File: lib/core/api/endpoints.dart
+
+Problem:
+Production API and AI provider URLs are hardcoded into client code.
+
+Impact:
+Environment separation is weak. Staging, local, and production builds can accidentally talk to the wrong backend or provider. Incident response and regional deployments require code changes.
+
+Root cause:
+Base URLs are constants in source:
+
+Code snippet:
+```
+2:  static const String baseUrl = "https://youssef3254-flicker-api.hf.space";
+4:  static const String hfRouterBaseUrl = "https://api.groq.com/openai/v1";
+```
+
+Fix recommendation:
+Inject API URLs through build-time configuration per environment and validate release builds against the intended endpoint.
+
+---
+
+[ISSUE-018]
+Severity: MEDIUM
+Category: SECURITY
+File: admin-dashboard/index.html
+
+Problem:
+The admin dashboard has no Content Security Policy.
+
+Impact:
+If any XSS vector is introduced, the browser has no CSP guardrail to restrict script execution, network destinations, frames, or asset sources.
+
+Root cause:
+The HTML head only contains charset, viewport, and title metadata.
+
+Code snippet:
+```
+3:  <head>
+4:    <meta charset="UTF-8" />
+5:    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+6:    <title>Admin Dashboard</title>
+```
+
+Fix recommendation:
+Serve CSP and other security headers from the production host: Content-Security-Policy, X-Content-Type-Options, Referrer-Policy, Permissions-Policy, and frame-ancestors.
+
+---
+
+[ISSUE-019]
+Severity: MEDIUM
+Category: SECURITY
+File: web/index.html
+
+Problem:
+Flutter web loads CropperJS from a CDN without Subresource Integrity.
+
+Impact:
+If the CDN asset is compromised or tampered with in transit, malicious script can execute in the Flutter web app origin.
+
+Root cause:
+External stylesheet/script tags do not include integrity and crossorigin attributes.
+
+Code snippet:
+```
+33:  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.css" />
+34:  <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.min.js"></script>
+```
+
+Fix recommendation:
+Vendor the asset locally or add pinned SRI hashes and a CSP script-src/style-src policy.
+
+---
+
+[ISSUE-020]
+Severity: MEDIUM
+Category: ARCHITECTURE
+File: backend/main.py
+
+Problem:
+CORS is configured only for localhost while using credentials and wildcard methods/headers.
+
+Impact:
+The production admin dashboard may fail cross-origin API calls unless served from localhost or same origin. Wildcard methods/headers also widen the allowed browser surface more than needed.
+
+Root cause:
+Only localhost:5173 is listed and allow_methods/allow_headers are "*".
+
+Code snippet:
+```
+317:    allow_origins=[
+318:        "http://localhost:5173",
+319:    ],
+320:    allow_credentials=True,
+321:    allow_methods=["*"],
+322:    allow_headers=["*"],
+```
+
+Fix recommendation:
+Use explicit production/staging origins from environment, explicit methods/headers, and separate development CORS from production CORS.
+
+---
+
+[ISSUE-021]
+Severity: MEDIUM
+Category: SECURITY
+File: backend/main.py
+
+Problem:
+Forum sub creation is open to unauthenticated callers.
+
+Impact:
+Anyone can create forum categories, spam the application taxonomy, or create confusing duplicate/abusive subjects.
+
+Root cause:
+/forum/subs POST has no get_current_user or admin dependency.
+
+Code snippet:
+```
+1793:@app.post("/forum/subs")
+1794:def create_sub(req: SubCreateRequest, db: Session = Depends(get_db)):
+```
+
+Fix recommendation:
+Require authenticated admin or owner access for forum category creation, or implement a moderated user-request workflow.
+
+---
+
+[ISSUE-022]
+Severity: MEDIUM
+Category: PERFORMANCE
+File: backend/main.py
+
+Problem:
+Several backend endpoints load unbounded result sets or generate full exports in memory.
+
+Impact:
+Large user/order/member tables can cause slow responses, high memory use, N+1 database queries, and worker exhaustion.
+
+Root cause:
+Use of .all() without pagination or joinedload in sensitive paths.
+
+Examples:
+```
+1550:    users = db.query(User).all()
+1680:    orders = db.query(NoteOrder).order_by(NoteOrder.created_at.desc()).all()
+2107:    members = (
+2112:        .all()
+```
+
+Fix recommendation:
+Paginate every list, stream large exports, use joinedload/selectinload for related data, and cap export size or move exports to background jobs.
+
+---
+
+[ISSUE-023]
+Severity: MEDIUM
+Category: PERFORMANCE
+File: admin-dashboard/src/api/orders.js
+
+Problem:
+The dashboard stitches all paginated pages into one in-memory array to preserve legacy table behavior.
+
+Impact:
+Large datasets still become large browser payloads and slow rendering. Backend pagination is neutralized at the UI layer.
+
+Root cause:
+APIs loop until all pages are loaded.
+
+Code snippet:
+```
+16:  const all = [...payload.items];
+20:  while (all.length < totalCount) {
+21:    page += 1;
+22:    const res = await api.get("/admin/orders", {
+```
+
+Also observed in:
+* admin-dashboard/src/api/notes.js
+* admin-dashboard/src/api/notifications.js
+* lib/core/features/notes/notes_api.dart
+* lib/core/features/notifications/notifications_api.dart
+
+Fix recommendation:
+Expose page state to the UI, render only the current page, add search/filter endpoints, and use virtualized tables for large admin datasets.
+
+---
+
+[ISSUE-024]
+Severity: MEDIUM
+Category: PERFORMANCE
+File: lib/core/features/assistant/assistant_chat_screen.dart
+
+Problem:
+Image/PDF handling can load whole files into memory and OCR temp directories are not cleaned up.
+
+Impact:
+Large files can cause memory pressure on mobile devices. Repeated OCR operations can leave temporary directories/files behind.
+
+Root cause:
+The assistant reads picked images/PDFs fully into memory and creates a temp OCR directory without deletion.
+
+Code snippet:
+```
+172:    final bytes = await picked.readAsBytes();
+202:        bytes = await File(file.path!).readAsBytes();
+722:        final tempDir = await Directory.systemTemp.createTemp("assistant_ocr_");
+726:        await tempFile.writeAsBytes(imageBytes, flush: true);
+```
+
+Fix recommendation:
+Enforce file size limits before reading, stream/process files where possible, delete temp directories in finally blocks, and move expensive OCR/PDF extraction off the UI-critical path.
+
+---
+
+[ISSUE-025]
+Severity: MEDIUM
+Category: ARCHITECTURE
+File: backend/main.py
+
+Problem:
+Production schema changes are executed at app startup with Base.metadata.create_all and custom ALTER TABLE helpers.
+
+Impact:
+Runtime migrations can race across workers, hide migration failures, and make deployments non-repeatable. Startup latency and database lock risk increase as schema grows.
+
+Root cause:
+Startup creates tables, modifies columns, creates settings tables, and creates indexes.
+
+Code snippet:
+```
+51:@app.on_event("startup")
+52:def startup():
+53:    Base.metadata.create_all(bind=engine)
+55:    ensure_forum_member_schema()
+...
+59:    ensure_performance_indexes()
+```
+
+Fix recommendation:
+Use Alembic or another migration tool, run migrations once in deployment, and keep app startup read-only except for health checks or cache warmups.
+
+---
+
+[ISSUE-026]
+Severity: MEDIUM
+Category: CODE_QUALITY
+File: backend/main.py
+
+Problem:
+The backend is a very large monolithic module with duplicate schema/route definitions and repeated imports.
+
+Impact:
+Auth mistakes are easier to introduce, route behavior is harder to reason about, and duplicate definitions can shadow or diverge unexpectedly.
+
+Root cause:
+main.py contains app creation, schema migration, auth, schemas, public routes, admin routes, password reset, storage, and SQLAdmin setup in one file. It also defines /me twice and repeats schema classes.
+
+Examples:
+```
+1265:@app.patch("/me")
+2484:@app.get("/me")
+2488:@app.patch("/me")
+1158:class SubjectCreateRequest(BaseModel):
+1194:class SubjectCreateRequest(BaseModel):
+```
+
+Fix recommendation:
+Split into routers/modules by domain, apply router-level dependencies for admin routes, keep schemas in one module, and add route registration tests to catch duplicates.
+
+---
+
+[ISSUE-027]
+Severity: MEDIUM
+Category: PERFORMANCE
+File: backend/models.py
+
+Problem:
+Frequently filtered foreign key columns are not explicitly indexed.
+
+Impact:
+Forum, notification, note-order, vote, and member queries can degrade to sequential scans as data grows.
+
+Root cause:
+Several ForeignKey columns are declared without index=True, while backend queries filter by these columns.
+
+Examples:
+```
+88:    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+107:    sub_id = Column(Integer, ForeignKey("forum_subs.id"), nullable=False)
+108:    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+137:    post_id = Column(Integer, ForeignKey("forum_posts.id"), nullable=False)
+164:    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+```
+
+Fix recommendation:
+Add indexes for common filters and join keys, including note_orders.user_id, forum_posts.sub_id, forum_members.sub_id/user_id, forum_comments.post_id/parent_comment_id, forum_post_votes.post_id/user_id, and notifications.user_id.
+
+---
+
+[ISSUE-028]
+Severity: LOW
+Category: CODE_QUALITY
+File: lib/core/features/study/schedule_screen.dart
+
+Problem:
+Flutter analyzer reports 21 issues across the app.
+
+Impact:
+Most are deprecations or unused declarations, but over time they increase upgrade friction and can hide more serious warnings.
+
+Root cause:
+Deprecated Flutter APIs and unused code remain in the codebase.
+
+Observed analyzer findings include:
+```
+lib/app/widgets/user_avatar.dart:56 unnecessary_non_null_assertion
+lib/core/features/study/schedule_screen.dart:811 unused_local_variable
+lib/core/features/study/schedule_screen.dart:1036 unused_element
+lib/core/features/study/schedule_screen.dart:1071 unused_element
+lib/core/features/study/schedule_screen.dart:1134 unused_element
+lib/core/features/study/schedule_screen.dart:1196 unused_element
+```
+
+Fix recommendation:
+Clean up analyzer warnings, replace deprecated Flutter APIs, and keep flutter analyze enforced in CI.
+
+---
+
+[ISSUE-029]
+Severity: LOW
+Category: CODE_QUALITY
+File: .gitignore
+
+Problem:
+Generated artifacts and an empty SQLite database are tracked by git.
+
+Impact:
+Generated dashboard bundles, Python bytecode, and database files create repository noise and can accidentally leak data in the future. The local build directory is also about 2.3 GB, which can slow IDE and audit operations even though /build is ignored.
+
+Root cause:
+Existing tracked files include admin-dashboard/dist, backend/__pycache__/main.cpython-314.pyc.2933807159632, and test_routes.db. .gitignore ignores node_modules and build, but not admin-dashboard/dist or test database artifacts; already tracked files remain tracked even if patterns are added later.
+
+Fix recommendation:
+Remove generated artifacts and database files from version control, add ignore rules for admin-dashboard/dist/, backend/__pycache__/, *.db where appropriate, and keep only source assets and migrations.
+
+---
+
+[ISSUE-030]
+Severity: LOW
+Category: CODE_QUALITY
+File: pubspec.yaml
+
+Problem:
+Flutter dependencies are stale.
+
+Impact:
+Old packages increase upgrade friction and may miss bug fixes, performance improvements, compatibility updates, and security fixes.
+
+Root cause:
+flutter pub outdated reported 25 upgradable locked dependencies and 9 constraints below resolvable latest versions.
+
+Examples:
+```
+file_picker current 8.3.7, latest 11.0.2
+google_fonts current 6.3.3, latest 8.0.2
+image_cropper current 9.1.0, latest 12.2.1
+syncfusion_flutter_pdf current 28.2.12, latest 33.1.49
+```
+
+Fix recommendation:
+Plan package upgrades in batches, run Flutter analyzer/tests after each batch, and review platform permission or API changes for major-version upgrades.
+
+---
+
+## CROSS-LAYER VALIDATION NOTES
+
+* Flutter and admin dashboard both target https://youssef3254-flicker-api.hf.space, but backend CORS only allows http://localhost:5173. This can break a separately hosted production dashboard.
+* Admin dashboard calls multiple routes that are currently unprotected on the backend. The frontend's ProtectedRoute is not a security boundary.
+* Several Flutter/admin clients intentionally load all paginated backend pages, so backend pagination does not fully protect performance.
+* The assistant client talks directly to Groq. This bypasses backend auth, quota enforcement, and server-side secret management.
+
+## POSITIVE FINDINGS
+
+* Many user-facing endpoints do require get_current_user.
+* SQLAlchemy queries generally use parameter binding where text() is used.
+* Some endpoints already use pagination with page_size caps.
+* Password hashing uses passlib pbkdf2_sha256 for the main registration/login path.
+* Android accessibility service is not exported.
+
+## VERIFICATION LIMITATIONS
+
+* No code was modified except creating this required audit_report.txt.
+* pip-audit was not installed, so Python package CVE results could not be confirmed locally.
+* Backend integration tests were not run because DATABASE_URL and production secrets are required by import-time configuration.
+* npm audit results are current for the local admin-dashboard lockfile as of the audit run.

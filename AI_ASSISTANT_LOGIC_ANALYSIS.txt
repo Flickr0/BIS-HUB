@@ -1,0 +1,423 @@
+AI Assistant Logic and Token Usage Analysis
+
+Project:
+- Flutter application
+- Assistant feature implemented inside the existing project
+
+Relevant files:
+- lib/core/api/endpoints.dart
+- lib/core/features/assistant/services/assistant_api_service.dart
+- lib/core/features/assistant/assistant_chat_screen.dart
+
+
+1. High-Level Architecture
+
+The AI assistant is implemented with a simple layered structure:
+
+- Configuration layer
+  Stores the provider endpoint, chat completion route, model identifier, and the system prompt.
+  File: lib/core/api/endpoints.dart
+
+- Service layer
+  Sends requests to the AI provider, handles server-sent streaming responses, parses partial chunks, applies fallback model routing, and continuation logic when generation is cut by token length.
+  File: lib/core/features/assistant/services/assistant_api_service.dart
+
+- UI and orchestration layer
+  Collects user input, manages in-memory chat history, prepares the messages list, supports image/PDF attachments, performs local OCR or PDF extraction, then sends the prepared prompt to the service.
+  File: lib/core/features/assistant/assistant_chat_screen.dart
+
+
+2. Current AI Provider and Models
+
+Current provider:
+- Groq
+
+Current endpoint:
+- https://api.groq.com/openai/v1/chat/completions
+
+Primary model:
+- openai/gpt-oss-120b
+
+Fallback model:
+- llama-3.1-8b-instant
+
+The service tries the primary model first. If the request fails with a fallback-eligible error, it retries internally with the fallback model.
+
+
+3. API Key Handling
+
+The Groq API key is still read from the same environment variable name already used by the project:
+
+- HF_TOKEN
+
+Location:
+- lib/core/features/assistant/services/assistant_api_service.dart
+
+Important note:
+- The variable name was not renamed after moving from Hugging Face Router to Groq.
+- Functionally this works, but the name is now semantically outdated.
+- There is also a hardcoded fallback key in the service constructor, which is not safe for production.
+
+Production recommendation:
+- Remove the hardcoded key.
+- Read only from secure environment configuration or a backend proxy.
+
+
+4. Request Flow
+
+For every new user message, the flow is:
+
+1. The UI reads the current input.
+2. If there is an image, text is extracted locally with OCR.
+3. If there is a PDF, text is extracted locally and summarized into relevant excerpts.
+4. A new user message payload is built as plain text.
+5. The final messages list is prepared:
+   - system prompt
+   - recent chat history only
+   - current user message
+6. The request is sent to the AI service.
+7. Streaming chunks arrive and update the assistant message live.
+8. When complete, the raw answer is stored in chat history.
+9. A short local UI note is appended for the user:
+   - "If you want a more detailed explanation, type: continue."
+   This note is shown in the UI but is not stored back into the conversation history.
+
+
+5. Conversation History Logic
+
+Current behavior:
+- The app no longer sends the entire chat history.
+- It now trims history before every request.
+
+Actual message window:
+- system prompt is always included
+- only the last 4 entries from _chatHistory are included
+- the newest user message is always included
+
+This means the request usually contains:
+- system prompt
+- up to 4 recent stored messages
+- current user message
+
+This is a major token optimization compared to sending the full conversation every time.
+
+
+6. Chat History Storage
+
+Chat history is stored in memory only during the current app session.
+
+Stored structures:
+- _AssistantSessionCache.chatHistory
+- _AssistantSessionCache.messages
+
+Behavior:
+- If the assistant screen is reopened during the same app session, the conversation remains.
+- If the app process is killed or restarted, the chat is lost.
+- There is no database persistence for the assistant chat history.
+
+
+7. System Prompt Behavior
+
+The system prompt is stored in:
+- lib/core/api/endpoints.dart
+
+Current prompt behavior:
+- The assistant acts as a university study assistant
+- It explains concepts simply
+- It prefers Arabic explanation
+- It uses markdown
+- It avoids unnecessary verbosity
+- It asks for clarification when the request is unclear
+- It continues only when the user explicitly asks to continue
+- It now explicitly prefers short answers by default
+- It encourages the user to request more detail only when needed
+
+This prompt is one of the main reasons the assistant behavior stays consistent across messages.
+
+
+8. Streaming Logic
+
+Streaming is preserved.
+
+How it works:
+- The request is sent with stream = true
+- The service expects text/event-stream style chunks
+- Incoming lines are decoded one by one
+- Each chunk is parsed from the JSON payload
+- Extracted text is appended live to the current assistant message
+
+User-facing effect:
+- The assistant appears to type live instead of waiting for the full answer
+
+
+9. Continuation Logic
+
+The service includes continuation logic for truncated responses.
+
+Behavior:
+- If finish_reason == "length", the service assumes the model stopped because of the token limit
+- It appends the partial assistant answer to the request flow
+- Then it sends another user message:
+  "كمل من آخر نقطة بدون إعادة أي جزء سابق."
+- It allows up to 2 continuation requests after the initial one
+
+Purpose:
+- Reduces incomplete answers when the model hits the output token cap
+
+Important detail:
+- This continuation logic still exists even after response shortening
+- So the app prefers short answers, but still has a mechanism to continue if needed
+
+
+10. Fallback Model Logic
+
+Fallback is handled only in the service layer.
+
+Behavior:
+- Primary request uses:
+  openai/gpt-oss-120b
+- If the request fails with one of the recognized fallback conditions, the same request is retried using:
+  llama-3.1-8b-instant
+
+Current retry trigger conditions include messages containing:
+- rate_limit_exceeded
+- AI error (429)
+- quota exceeded
+- token limit
+- context length
+- max tokens
+- request too large
+
+User-facing effect:
+- The fallback switch is internal
+- The UI does not show an explicit model switch message
+
+
+11. Message Format Sent to the Provider
+
+The provider still receives the standard chat format:
+
+- role
+- content
+
+Example roles:
+- system
+- user
+- assistant
+
+The service also normalizes messages before sending:
+- drops any message with empty role or empty content
+- if content is a list, it extracts only text items
+
+This keeps compatibility with the existing architecture.
+
+
+12. Output Token Limits
+
+Current max output token limits:
+
+- Normal chat:
+  280 max tokens
+
+- PDF-based message:
+  420 max tokens
+
+These are set in:
+- lib/core/features/assistant/assistant_chat_screen.dart
+
+Meaning:
+- The model is not allowed to generate more than these values in one request
+- This directly reduces API cost and helps keep answers shorter
+
+
+13. Generation Parameters
+
+Normal chat:
+- temperature: 0.4
+- top_p: 0.9
+- max_tokens: 280
+- presence_penalty: 0.1
+- frequency_penalty: 0.2
+
+PDF messages:
+- temperature: 0.25
+- top_p: 0.9
+- max_tokens: 420
+- presence_penalty: 0.1
+- frequency_penalty: 0.2
+
+Interpretation:
+- Lower temperature for PDF makes answers more stable and less random
+- Lower max_tokens limits cost
+- top_p is moderately open but not extreme
+- penalties are small and used to reduce repetitive behavior
+
+
+14. Token Usage Optimization Already Implemented
+
+The assistant currently saves tokens in several ways:
+
+- Only the last 4 conversation history entries are sent
+- Normal chat responses are capped at 280 output tokens
+- PDF responses are capped at 420 output tokens
+- OCR text is locally extracted, instead of sending image bytes to the provider
+- PDF text is locally extracted and reduced before sending
+- Only relevant excerpts from PDFs are sent instead of the whole document when possible
+- The UI continuation note is added locally and not stored in history
+
+These changes significantly reduce token waste compared to the original full-history approach.
+
+
+15. Image Handling
+
+Images are no longer sent as multimodal model input.
+
+Current image flow:
+- User selects an image
+- Local OCR is performed using google_mlkit_text_recognition
+- The extracted text becomes a text prompt
+- That text prompt is sent to the chat model
+
+Advantages:
+- Lower cost than vision model requests
+- Simpler provider integration
+- Faster and more predictable than remote multimodal routing
+
+Limitations:
+- This works best for text-heavy images
+- It does not understand purely visual scenes well
+- OCR currently uses:
+  TextRecognitionScript.latin
+  so it is strongest with English / Latin-script content
+
+
+16. PDF Handling
+
+PDF flow:
+- User selects a PDF
+- Text is extracted locally using Syncfusion PDF tools
+- The raw text is normalized
+- The app selects relevant excerpts based on the user query
+- The excerpted content is wrapped in an instructional prompt
+- The final prompt is sent to the model as plain text
+
+Optimization rules:
+- Raw normalized PDF text is capped at 12000 characters
+- Relevant sections are ranked by query-term overlap
+- Typically only 4 to 6 excerpts are sent, depending on the query
+
+Advantages:
+- Lower token cost than sending the full PDF text blindly
+- Better answer focus
+
+Limitations:
+- Very large PDFs are still reduced aggressively
+- If the wrong sections are selected, the answer quality may drop
+- Scanned PDFs depend on extractable text quality
+
+
+17. OCR Text Limits
+
+OCR extracted image text is capped at:
+- 5000 characters
+
+If the extracted text exceeds this cap:
+- The content is truncated
+- A note is appended:
+  [OCR content truncated]
+
+Purpose:
+- Prevent huge OCR payloads from consuming too many tokens
+
+
+18. PDF Text Limits
+
+Normalized PDF text is capped at:
+- 12000 characters
+
+If the extracted text exceeds this cap:
+- It is truncated
+- A note is appended:
+  [PDF content truncated]
+
+Purpose:
+- Keep requests within a manageable size
+- Reduce context overload and API cost
+
+
+19. Approximate Token Consumption
+
+Because the app now trims history and caps responses, estimated usage is roughly:
+
+Normal chat:
+- Often around 120 to 350 input/output tokens total per message, depending on history length and answer size
+- In longer cases it can be higher, but it is much lower than before
+
+PDF / OCR:
+- Usually much more expensive than normal chat
+- Can range from a few hundred tokens to over a thousand depending on extracted text size and query complexity
+
+If the project owner has a monthly or total allowance such as 200,000 tokens:
+- normal chat can often support hundreds to over a thousand interactions
+- PDF-heavy usage can reduce that number significantly
+
+
+20. Error Handling
+
+The UI maps service errors into user-friendly Arabic messages.
+
+Handled categories include:
+- missing token
+- unauthorized token
+- rate limit
+- OCR failure
+- network failure
+- generic assistant failure
+
+Note:
+- The current user-facing message hides most raw provider errors
+- This is good for user experience, but not ideal for debugging
+
+
+21. Current Strengths
+
+- Clean feature-based separation
+- Streaming preserved
+- Continuation preserved
+- Fallback model preserved
+- Token usage is now much more controlled than before
+- OCR and PDF preprocessing are handled locally
+- Message format is still simple and provider-compatible
+
+
+22. Current Weaknesses / Risks
+
+- Hardcoded API key fallback exists in code
+- Environment variable is still named HF_TOKEN even though provider is Groq
+- OCR is text-only and does not truly understand visual images
+- Chat history is not persistent across full app restarts
+- Continuation requests can still consume extra tokens if triggered often
+- Fallback conditions are string-based, so some provider errors may not be recognized perfectly
+- The assistant answer shown to the user differs slightly from the raw answer stored in history because the CTA line is appended only in the UI
+
+
+23. Practical Summary
+
+The assistant is currently implemented as a Groq-based streaming chat system with:
+- primary/fallback model routing
+- trimmed conversation history
+- local OCR for images
+- local PDF extraction and excerpting
+- short-answer optimization
+- continuation support when output is cut
+
+Compared to the earlier version, it is now much more token-efficient because:
+- it no longer sends the full chat history
+- it caps response size more aggressively
+- it preprocesses image/PDF content locally before contacting the provider
+
+This is a reasonable and efficient architecture for a student assistant inside a Flutter app, but the biggest production improvements would still be:
+- remove hardcoded API keys
+- move AI calls behind a backend if stronger security is needed
+- add better usage analytics and token accounting
+- optionally persist chat history if long-term conversations are important

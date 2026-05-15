@@ -1,0 +1,152 @@
+@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap");
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --bg-base: #f3f6fb;
+    --bg-soft: #ebf0f8;
+    --text-strong: #0f172a;
+    --text-soft: #475569;
+    --line-soft: rgba(148, 163, 184, 0.28);
+    --brand: #0f766e;
+    --brand-ink: #0f4f49;
+    --brand-soft: #ccfbf1;
+    --danger: #dc2626;
+  }
+
+  * {
+    @apply border-zinc-200;
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+
+  body {
+    font-family: "Manrope", "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+    color: var(--text-strong);
+    background:
+      radial-gradient(circle at 5% 0%, #dff4f1 0%, transparent 28%),
+      radial-gradient(circle at 90% 10%, #dbeafe 0%, transparent 30%),
+      linear-gradient(180deg, var(--bg-base) 0%, #eef2f7 100%);
+    background-attachment: fixed;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: "Plus Jakarta Sans", "Manrope", sans-serif;
+    letter-spacing: -0.02em;
+  }
+}
+
+@layer components {
+  .app-shell {
+    @apply min-h-screen;
+  }
+
+  .surface {
+    @apply rounded-2xl border border-white/40 bg-white/80 shadow-[0_12px_34px_-22px_rgba(15,23,42,0.5)] backdrop-blur;
+  }
+
+  .page-wrap {
+    @apply space-y-6;
+    animation: rise-in 0.4s ease-out;
+  }
+
+  .page-header {
+    @apply flex flex-col gap-3 rounded-2xl border border-white/50 bg-white/60 p-5 shadow-sm backdrop-blur md:flex-row md:items-center md:justify-between;
+  }
+
+  .page-title {
+    @apply text-2xl font-extrabold text-slate-900 md:text-3xl;
+  }
+
+  .page-subtitle {
+    @apply text-sm text-slate-500;
+  }
+
+  .input-modern {
+    @apply w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-teal-500 focus:ring-4 focus:ring-teal-100;
+  }
+
+  .select-modern {
+    @apply w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-teal-500 focus:ring-4 focus:ring-teal-100;
+  }
+
+  .textarea-modern {
+    @apply w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-teal-500 focus:ring-4 focus:ring-teal-100;
+  }
+
+  .btn-primary {
+    @apply rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-teal-200;
+  }
+
+  .btn-secondary {
+    @apply rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200;
+  }
+
+  .btn-danger {
+    @apply rounded-xl bg-red-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-red-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-red-100;
+  }
+
+  .badge {
+    @apply inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-600;
+  }
+
+  .table-shell {
+    @apply surface overflow-hidden;
+  }
+
+  .table-modern {
+    @apply min-w-full text-sm;
+  }
+
+  .table-modern thead {
+    @apply bg-slate-100/80 text-slate-600;
+  }
+
+  .table-modern th {
+    @apply px-4 py-3 text-left font-semibold;
+  }
+
+  .table-modern td {
+    @apply border-t border-slate-100 px-4 py-3 align-middle;
+  }
+
+  .table-modern tbody tr {
+    @apply transition hover:bg-slate-50/70;
+  }
+
+  .loading-card {
+    @apply surface p-6 text-sm font-medium text-slate-500;
+  }
+}
+
+@layer utilities {
+  .text-gradient {
+    background: linear-gradient(120deg, #0f766e 0%, #0369a1 55%, #1d4ed8 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

@@ -1,0 +1,2618 @@
+import "dart:async";
+import "dart:ui";
+import "package:bis_alazhar/app/utils/app_responsive.dart";
+import "package:bis_alazhar/app/widgets/aurora_background.dart";
+import "package:bis_alazhar/app/widgets/user_avatar.dart";
+import "package:bis_alazhar/app/theme.dart";
+import "package:bis_alazhar/core/api/api_client.dart";
+import "package:bis_alazhar/core/features/notifications/controllers/notifications_controller.dart";
+import "package:bis_alazhar/core/features/notes/controllers/notes_controller.dart";
+import "package:bis_alazhar/core/features/profile/controllers/profile_controller.dart";
+import "package:bis_alazhar/core/storage/token_storage.dart";
+import "package:flutter/material.dart";
+import "package:flutter/services.dart";
+import "package:provider/provider.dart";
+import "../auth/login_screen.dart";
+import "../forum/forum_api.dart";
+import "../forum/controllers/forum_subs_controller.dart";
+import "../forum/forum_subs_screen.dart";
+import "../assistant/assistant_chat_screen.dart";
+import "../notifications/notifications_screen.dart";
+import "../gpa_calculator/gpa_calculator_screen.dart";
+import "../profile/profile_api.dart";
+import "../profile/profile_screen.dart";
+import "../../api/endpoints.dart";
+import "../study/repositories/schedule_repository_impl.dart";
+import "../study/schedule_screen.dart";
+import "../study/study_api.dart";
+import "../study/years_screen.dart";
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScheduleViewState {
+  const _HomeScheduleViewState({
+    this.cards = const [],
+    this.loading = true,
+    this.error,
+  });
+
+  final List<Map<String, dynamic>> cards;
+  final bool loading;
+  final String? error;
+
+  _HomeScheduleViewState copyWith({
+    List<Map<String, dynamic>>? cards,
+    bool? loading,
+    String? error,
+    bool keepError = false,
+  }) {
+    return _HomeScheduleViewState(
+      cards: cards ?? this.cards,
+      loading: loading ?? this.loading,
+      error: keepError ? this.error : error,
+    );
+  }
+}
+
+class DockItem extends StatelessWidget {
+  const DockItem({
+    super.key,
+    required this.icon,
+    required this.onTap,
+    this.active = false,
+  });
+
+  final IconData icon;
+  final VoidCallback onTap;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = active ? const Color(0xFF32E8FF) : const Color(0xFFA4B5D3);
+    final itemHeight = _homeSize(context, 64, min: 52, max: 68);
+    final glowSize = _homeSize(context, 32, min: 26, max: 34);
+    final iconSize = _homeSize(context, 24, min: 20, max: 26);
+    final radius = itemHeight / 2;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(radius),
+        splashColor: Colors.transparent,
+        highlightColor: Colors.transparent,
+        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+        child: SizedBox(
+          height: itemHeight,
+          child: Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: glowSize,
+                  height: glowSize,
+                  decoration: active
+                      ? BoxDecoration(
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: color.withAlpha(95),
+                              blurRadius: _homeSize(
+                                context,
+                                22,
+                                min: 14,
+                                max: 24,
+                              ),
+                              spreadRadius: _homeSize(
+                                context,
+                                2,
+                                min: 1,
+                                max: 3,
+                              ),
+                            ),
+                          ],
+                        )
+                      : null,
+                  child: Icon(icon, size: iconSize, color: color),
+                ),
+                SizedBox(height: _homeSpace(context, 3, min: 2, max: 4)),
+                if (active)
+                  Container(
+                    width: _homeSize(context, 6, min: 4, max: 7),
+                    height: _homeSize(context, 6, min: 4, max: 7),
+                    decoration: BoxDecoration(
+                      color: color,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CachedScheduleState {
+  const _CachedScheduleState({required this.cards, required this.hasCache});
+
+  final List<Map<String, dynamic>> cards;
+  final bool hasCache;
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  int _bottomIndex = 0;
+  static const double _scheduleViewportFraction = 0.85;
+  static const List<String> _groupOrder = ["A", "B", "C", "D"];
+
+  late PageController _pageController;
+  final ScheduleRepositoryImpl _scheduleRepository = ScheduleRepositoryImpl();
+  final ProfileApi _profileApi = ProfileApi(ApiClient.dio);
+  final ValueNotifier<_HomeScheduleViewState> _scheduleState = ValueNotifier(
+    const _HomeScheduleViewState(loading: false),
+  );
+  final ValueNotifier<int> _activePage = ValueNotifier(0);
+  bool _loading = true;
+  String? _token;
+  String _scheduleScope = "guest";
+  Map<String, dynamic>? _me;
+  int _unreadCount = 0;
+  List<String> _availableGroups = const ["A"];
+  String _selectedGroup = "A";
+
+  List<Map<String, dynamic>> get _scheduleItems => _scheduleState.value.cards;
+
+  PageController _createSchedulePageController({int initialPage = 0}) {
+    return PageController(
+      initialPage: initialPage,
+      viewportFraction: _scheduleViewportFraction,
+    );
+  }
+
+  void _setActivePage(int nextPage) {
+    if (_activePage.value == nextPage) return;
+    _activePage.value = nextPage;
+  }
+
+  void _updateScheduleState({
+    List<Map<String, dynamic>>? cards,
+    bool? loading,
+    String? error,
+    bool keepError = false,
+  }) {
+    _scheduleState.value = _scheduleState.value.copyWith(
+      cards: cards,
+      loading: loading,
+      error: error,
+      keepError: keepError,
+    );
+  }
+
+  String _normalizeGroup(String? raw) {
+    final normalized = (raw ?? "").trim().toUpperCase();
+    if (_availableGroups.contains(normalized)) return normalized;
+    if (_availableGroups.isNotEmpty) return _availableGroups.first;
+    return "A";
+  }
+
+  List<String> _normalizeGroupsFromApi(List<String> rawGroups) {
+    final seen = <String>{};
+    final ordered = <String>[];
+    for (final group in _groupOrder) {
+      if (rawGroups.contains(group) && seen.add(group)) {
+        ordered.add(group);
+      }
+    }
+    if (ordered.isEmpty) return const ["A"];
+    return ordered;
+  }
+
+  Future<void> _loadEnabledGroupsFromCache(String scope) async {
+    final cached = await TokenStorage.getScheduleGroups(scope: scope);
+    if (cached == null || cached.isEmpty) return;
+    final normalized = _normalizeGroupsFromApi(cached);
+    if (!mounted) return;
+    setState(() {
+      _availableGroups = normalized;
+      _selectedGroup = _normalizeGroup(_selectedGroup);
+    });
+  }
+
+  Future<bool> _refreshEnabledGroupsFromApi({
+    required String token,
+    required String scope,
+  }) async {
+    try {
+      final groups = await StudyApi.getScheduleGroups(token);
+      final normalized = _normalizeGroupsFromApi(groups);
+      final previousGroup = _selectedGroup;
+      final nextGroup = normalized.contains(previousGroup)
+          ? previousGroup
+          : normalized.first;
+      if (!mounted) return false;
+      setState(() {
+        _availableGroups = normalized;
+        _selectedGroup = nextGroup;
+      });
+      await TokenStorage.saveScheduleGroups(scope: scope, groups: normalized);
+      await TokenStorage.saveScheduleGroup(scope: scope, group: nextGroup);
+      return nextGroup != previousGroup;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _loadSavedGroupForScope(String scope) async {
+    final stored = await TokenStorage.getScheduleGroup(scope: scope);
+    _selectedGroup = _normalizeGroup(stored ?? _selectedGroup);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = _createSchedulePageController();
+    _loadHomeData();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(context.read<ForumSubsController>().ensureLoaded());
+    });
+  }
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    final currentPage = _pageController.hasClients
+        ? (_pageController.page?.round() ?? _activePage.value)
+        : _activePage.value;
+    _pageController.dispose();
+    _pageController = _createSchedulePageController(initialPage: currentPage);
+  }
+
+  @override
+  void dispose() {
+    _activePage.dispose();
+    _scheduleState.dispose();
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadHomeData() async {
+    setState(() {
+      _loading = true;
+    });
+
+    final token = await TokenStorage.getToken();
+    if (token == null || token.isEmpty) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+      });
+      _updateScheduleState(
+        cards: const [],
+        loading: false,
+        error: "Session expired, please login again.",
+      );
+      return;
+    }
+
+    Map<String, dynamic>? me;
+    List<Map<String, dynamic>> scheduleCards = const [];
+    int unread = 0;
+    String? localError;
+    var scope = await _resolveScheduleScope(token: token, me: null);
+    await _loadEnabledGroupsFromCache(scope);
+    await _loadSavedGroupForScope(scope);
+    var hasCachedSnapshot = false;
+
+    try {
+      final cachedState = await _readTodayScheduleFromCache(
+        scope: scope,
+        group: _selectedGroup,
+      );
+      scheduleCards = cachedState.cards;
+      hasCachedSnapshot = cachedState.hasCache;
+    } catch (_) {
+      localError ??= "Failed to read cached schedule.";
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _token = token;
+      _scheduleScope = scope;
+      if (_activePage.value >= scheduleCards.length) {
+        // WHY: Keep page indicator state in sync without rebuilding full screen.
+        _setActivePage(0);
+      }
+    });
+    _updateScheduleState(
+      cards: scheduleCards,
+      loading: !hasCachedSnapshot,
+      error: localError,
+    );
+
+    try {
+      me = await ProfileApi(ApiClient.dio).getMe(token: token);
+    } catch (_) {}
+    try {
+      final resolvedWithUser = await _resolveScheduleScope(
+        token: token,
+        me: me,
+      );
+      if (resolvedWithUser != scope) {
+        scope = resolvedWithUser;
+        await _loadEnabledGroupsFromCache(scope);
+        await _loadSavedGroupForScope(scope);
+        final secondCachedState = await _readTodayScheduleFromCache(
+          scope: scope,
+          group: _selectedGroup,
+        );
+        if (secondCachedState.hasCache) {
+          scheduleCards = secondCachedState.cards;
+          hasCachedSnapshot = true;
+          _updateScheduleState(
+            cards: scheduleCards,
+            loading: false,
+            error: null,
+          );
+        }
+      }
+    } catch (_) {}
+
+    unread = context.read<NotificationsController>().unreadCount;
+    unawaited(context.read<NotificationsController>().ensureLoaded());
+
+    if (!mounted) return;
+    setState(() {
+      _token = token;
+      _me = me;
+      _scheduleScope = scope;
+      _unreadCount = unread;
+      _loading = false;
+      if (_activePage.value >= scheduleCards.length) {
+        // WHY: Clamp stale page index after schedule source changes.
+        _setActivePage(0);
+      }
+    });
+    unawaited(
+      TokenStorage.saveScheduleGroup(scope: scope, group: _selectedGroup),
+    );
+    unawaited(
+      _refreshEnabledGroupsFromApi(token: token, scope: scope).then((changed) {
+        if (changed) {
+          unawaited(_loadScheduleForGroupDay());
+        }
+      }),
+    );
+
+    unawaited(
+      _syncScheduleCardInBackground(
+        token: token,
+        scope: scope,
+        group: _selectedGroup,
+        showErrorIfEmpty: scheduleCards.isEmpty,
+      ),
+    );
+  }
+
+  Future<void> _loadScheduleForGroupDay() async {
+    final token = _token ?? await TokenStorage.getToken();
+    if (token == null || token.isEmpty) return;
+
+    final scope = _scheduleScope.isEmpty ? "guest" : _scheduleScope;
+    unawaited(
+      TokenStorage.saveScheduleGroup(scope: scope, group: _selectedGroup),
+    );
+    var hasCachedSnapshot = false;
+
+    try {
+      final cachedState = await _readTodayScheduleFromCache(
+        scope: scope,
+        group: _selectedGroup,
+      );
+      final cachedCards = cachedState.cards;
+      hasCachedSnapshot = cachedState.hasCache;
+      if (!mounted) return;
+      if (_pageController.hasClients) _pageController.jumpToPage(0);
+      _setActivePage(0);
+      _updateScheduleState(
+        cards: cachedCards,
+        loading: !hasCachedSnapshot,
+        error: null,
+      );
+    } catch (_) {}
+
+    if (!mounted) return;
+
+    unawaited(
+      _syncScheduleCardInBackground(
+        token: token,
+        scope: scope,
+        group: _selectedGroup,
+        showErrorIfEmpty: !hasCachedSnapshot || _scheduleItems.isEmpty,
+      ),
+    );
+  }
+
+  Future<String> _resolveScheduleScope({
+    required String token,
+    Map<String, dynamic>? me,
+  }) async {
+    final localUniversityId =
+        (await TokenStorage.getUniversityId())?.trim() ?? "";
+    if (localUniversityId.isNotEmpty) return localUniversityId;
+
+    final backendUniversityId = (me?["university_id"] ?? "").toString().trim();
+    if (backendUniversityId.isNotEmpty) return backendUniversityId;
+
+    final backendUserId = (me?["id"] ?? "").toString().trim();
+    if (backendUserId.isNotEmpty) return backendUserId;
+
+    return token.hashCode.toString();
+  }
+
+  String _todayDayKey() {
+    switch (DateTime.now().weekday) {
+      case DateTime.saturday:
+        return "sat";
+      case DateTime.sunday:
+        return "sun";
+      case DateTime.monday:
+        return "mon";
+      case DateTime.tuesday:
+        return "tue";
+      case DateTime.wednesday:
+        return "wed";
+      case DateTime.thursday:
+        return "thu";
+      case DateTime.friday:
+        return "fri";
+      default:
+        return "sat";
+    }
+  }
+
+  Future<_CachedScheduleState> _readTodayScheduleFromCache({
+    required String scope,
+    required String group,
+  }) async {
+    final day = _todayDayKey();
+    final cached = await _scheduleRepository.getCachedSchedule(
+      scope: scope,
+      day: day,
+      group: group,
+    );
+    final cards =
+        (cached?.items ?? const [])
+            .map((e) => e.toJson())
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList()
+          ..sort(_scheduleSortComparator);
+    return _CachedScheduleState(cards: cards, hasCache: cached != null);
+  }
+
+  Future<void> _syncScheduleCardInBackground({
+    required String token,
+    required String scope,
+    required String group,
+    required bool showErrorIfEmpty,
+  }) async {
+    try {
+      final result = await _scheduleRepository.syncSchedule(
+        token: token,
+        scope: scope,
+        day: _todayDayKey(),
+        group: group,
+      );
+      if (!mounted) return;
+      final nextCards =
+          result.items
+              .map((e) => e.toJson())
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList()
+            ..sort(_scheduleSortComparator);
+      if (nextCards.isNotEmpty) {
+        if (_pageController.hasClients) _pageController.jumpToPage(0);
+        if (_activePage.value != 0) {
+          _setActivePage(0);
+        }
+      }
+      _updateScheduleState(cards: nextCards, loading: false, error: null);
+    } catch (_) {
+      if (!mounted) return;
+      _updateScheduleState(
+        loading: false,
+        error: showErrorIfEmpty && _scheduleItems.isEmpty
+            ? "فشل تحميل الجدول"
+            : null,
+        keepError: !(showErrorIfEmpty && _scheduleItems.isEmpty),
+      );
+    }
+  }
+
+  void _openProfile() {
+    HapticFeedback.lightImpact();
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => _buildProfileTab()));
+  }
+
+  void _openSchedule() {
+    HapticFeedback.lightImpact();
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const ScheduleScreen()),
+    ).then((_) => _loadHomeData());
+  }
+
+  void _openNotifications() {
+    HapticFeedback.lightImpact();
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const NotificationsScreen()));
+  }
+
+  Future<void> _logout() async {
+    ForumApi.clearSubsCache();
+    await context.read<NotesController>().clearAll();
+    await context.read<NotificationsController>().clearAll();
+    await context.read<ProfileController>().clearAll();
+    await TokenStorage.clear();
+    if (!mounted) return;
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (_) => false,
+    );
+  }
+
+  String get _firstName {
+    final raw =
+        (_me?["full_name"] ?? _me?["name"] ?? _me?["username"] ?? "الطالب")
+            .toString()
+            .trim();
+    if (raw.isEmpty) return "الطالب";
+    return raw.split(RegExp(r"\s+")).first;
+  }
+
+  String? _resolveAvatar(dynamic raw) {
+    if (raw == null) return null;
+    final s = raw.toString().trim();
+    if (s.isEmpty || s == "male" || s == "female") return null;
+    if (s.startsWith("http")) return s;
+    return "${Endpoints.baseUrl}$s";
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF020617),
+      body: IndexedStack(
+        index: _bottomIndex,
+        children: [
+          _buildHomeTab(),
+          const NotificationsScreen(),
+          const ScheduleScreen(),
+          _buildProfileTab(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHomeTab() {
+    return Stack(
+      children: [
+        const AuroraBackground(),
+        Directionality(
+          textDirection: TextDirection.rtl,
+          child: SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final layout = _HomeLayoutMetrics.from(
+                  context,
+                  constraints: constraints,
+                );
+                final contentPadding = EdgeInsets.fromLTRB(
+                  layout.horizontalPadding,
+                  layout.topPadding,
+                  layout.horizontalPadding,
+                  layout.bottomPadding,
+                );
+                final sectionSpacing = layout.space(16, min: 10, max: 22);
+                final itemSpacing = layout.space(10, min: 6, max: 14);
+                final dotSpacing = layout.space(6, min: 3, max: 9);
+
+                return RefreshIndicator(
+                  onRefresh: _loadHomeData,
+                  color: Colors.white,
+                  backgroundColor: const Color(0xFF101A33),
+                  child: ListView(
+                    physics: const ClampingScrollPhysics(
+                      parent: AlwaysScrollableScrollPhysics(),
+                    ),
+                    padding: contentPadding,
+                    children: [
+                      Center(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: layout.contentMaxWidth,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _buildHeader(),
+                              ValueListenableBuilder<_HomeScheduleViewState>(
+                                valueListenable: _scheduleState,
+                                builder: (context, scheduleState, _) {
+                                  return Column(
+                                    children: [
+                                      if (scheduleState.error != null) ...[
+                                        _buildInfoBanner(scheduleState.error!),
+                                        SizedBox(height: itemSpacing),
+                                      ],
+                                      _buildSectionHeader(),
+                                      SizedBox(height: itemSpacing),
+                                      SizedBox(
+                                        height: _homeCardHeightFor(layout),
+                                        child: _buildScheduleSection(
+                                          scheduleState,
+                                        ),
+                                      ),
+                                      SizedBox(height: dotSpacing),
+                                      SizedBox(
+                                        height: layout.size(6, min: 3, max: 7),
+                                        child: _SchedulePageDots(
+                                          activePage: _activePage,
+                                          count: scheduleState.cards.length,
+                                        ),
+                                      ),
+                                    ],
+                                  );
+                                },
+                              ),
+                              SizedBox(height: sectionSpacing),
+                              Padding(
+                                padding: EdgeInsets.all(
+                                  layout.space(8, min: 4, max: 10),
+                                ),
+                                child: Text(
+                                  "الخدمات السريعة",
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: layout.font(18, min: 15, max: 22),
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              SizedBox(height: itemSpacing),
+                              LayoutBuilder(
+                                builder: (context, constraints) {
+                                  final width = constraints.maxWidth;
+                                  final compact = width < 360;
+                                  final contentWidth = width * (compact ? 0.985 : 0.955);
+                                  final itemWidth = (contentWidth - itemSpacing) / 2;
+
+                                  return Center(
+                                    child: SizedBox(
+                                      width: contentWidth,
+                                      child: Column(
+                                        children: [
+                                          Row(
+                                            children: [
+                                              _QuickActionSmallCard(
+                                                title: "المواد الدراسية",
+                                                width: itemWidth,
+                                                icon: Icons.rule_folder,
+                                                iconColor: const Color(0xFFCB2246),
+                                                tiltX: 0.14,
+                                                tiltY: 0.06,
+                                                onTap: () => Navigator.push(
+                                                  context,
+                                                  MaterialPageRoute(
+                                                    builder: (_) => const YearsScreen(),
+                                                  ),
+                                                ),
+                                              ),
+                                              SizedBox(width: itemSpacing),
+                                              _QuickActionSmallCard(
+                                                title: "مجتمع الطلاب",
+                                                width: itemWidth,
+                                                icon: Icons.groups_3_rounded,
+                                                iconColor: const Color(0xFF4A238A),
+                                                tiltX: -0.08,
+                                                tiltY: -0.22,
+                                                onTap: () {
+                                                  unawaited(
+                                                    context
+                                                        .read<ForumSubsController>()
+                                                        .ensureLoaded(),
+                                                  );
+                                                  Navigator.of(context).push(
+                                                    MaterialPageRoute(
+                                                      builder: (_) => const ForumSubsScreen(),
+                                                    ),
+                                                  );
+                                                },
+                                              ),
+                                            ],
+                                          ),
+                                          SizedBox(height: itemSpacing),
+                                          Row(
+                                            children: [
+                                              _QuickActionSmallCard(
+                                                title: "المساعد الذكي",
+                                                width: itemWidth,
+                                                icon: Icons.auto_awesome_rounded,
+                                                iconColor: AppTheme.primaryBlue,
+                                                tiltX: 0.22,
+                                                tiltY: -0.1,
+                                                onTap: () => Navigator.of(context).push(
+                                                  MaterialPageRoute(
+                                                    builder: (_) =>
+                                                        const AssistantChatScreen(),
+                                                  ),
+                                                ),
+                                              ),
+                                              SizedBox(width: itemSpacing),
+                                              _QuickActionSmallCard(
+                                                title: "حاسبة المعدل",
+                                                width: itemWidth,
+                                                icon: Icons.calculate_rounded,
+                                                iconColor: const Color(0xFF00B4D8),
+                                                tiltX: 0.05,
+                                                tiltY: 0.18,
+                                                onTap: () => Navigator.of(context).push(
+                                                  MaterialPageRoute(
+                                                    builder: (_) =>
+                                                        const GpaCalculatorScreen(),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          SizedBox(height: itemSpacing),
+                                          Row(
+                                            children: [
+                                              _QuickActionSmallCard(
+                                                title: "الجدول الدراسي",
+                                                width: itemWidth,
+                                                icon: Icons.calendar_month_rounded,
+                                                iconColor: const Color(0xFF6366F1),
+                                                tiltX: -0.15,
+                                                tiltY: 0.08,
+                                                onTap: _openSchedule,
+                                              ),
+                                              SizedBox(width: itemSpacing),
+                                              _QuickActionSmallCard(
+                                                title: "الملف الشخصي",
+                                                width: itemWidth,
+                                                icon: Icons.person_rounded,
+                                                iconColor: const Color(0xFF8B5CF6),
+                                                tiltX: 0.12,
+                                                tiltY: -0.15,
+                                                onTap: _openProfile,
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                              SizedBox(height: layout.space(12, min: 8, max: 16)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  double _bottomBarHeight(BuildContext context) {
+    return _homeSize(context, 64, min: 56, max: 70);
+  }
+
+  Widget buildFloatingBottomDock({
+    required BuildContext context,
+    required int currentIndex,
+    required Function(int) onTab,
+    double? width,
+    double? centerGapWidth,
+  }) {
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final dockWidth =
+        width ?? (screenWidth * 0.79).clamp(236.0, 386.0).toDouble();
+    final gapWidth = centerGapWidth ?? 0.0;
+
+    return SizedBox(
+      width: dockWidth,
+      height: _bottomBarHeight(context),
+      child: Container(
+        decoration: BoxDecoration(
+          color: const Color(0xFF101F3E),
+          borderRadius: BorderRadius.circular(_bottomBarHeight(context) / 2),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF53D8FF).withAlpha(28),
+              blurRadius: _homeSize(context, 24, min: 16, max: 28),
+              offset: Offset(0, _homeSize(context, 10, min: 6, max: 12)),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            Expanded(
+              child: DockItem(
+                icon: Icons.home_rounded,
+                active: currentIndex == 0,
+                onTap: () => onTab(0),
+              ),
+            ),
+            Expanded(
+              child: DockItem(
+                icon: Icons.notifications_outlined,
+                active: currentIndex == 1,
+                onTap: () => onTab(1),
+              ),
+            ),
+            if (gapWidth > 0) SizedBox(width: gapWidth),
+            Expanded(
+              child: DockItem(
+                icon: Icons.calendar_month_outlined,
+                active: currentIndex == 2,
+                onTap: () => onTab(2),
+              ),
+            ),
+            Expanded(
+              child: DockItem(
+                icon: Icons.person_outline,
+                active: currentIndex == 3,
+                onTap: () => onTab(3),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildProfileTab() {
+    final token = _token;
+    if (token == null || token.isEmpty) {
+      return Stack(
+        children: [
+          const AuroraBackground(),
+          Center(
+            child: _loading
+                ? const CircularProgressIndicator(color: Colors.white)
+                : const Text(
+                    "تعذر تحميل الملف الشخصي",
+                    style: TextStyle(color: Colors.white),
+                  ),
+          ),
+        ],
+      );
+    }
+
+    return ProfileScreen(api: _profileApi, token: token);
+  }
+
+  Widget _buildHeader() {
+    final avatarSize = _homeSize(context, 42, min: 36, max: 46);
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: _homeSpace(context, 5, min: 3, max: 7)),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          _buildHeaderProfileAvatar(avatarSize),
+          SizedBox(width: _homeSpace(context, 9, min: 6, max: 11)),
+          Expanded(
+            child: Text(
+              "أهلاً بك $_firstName",
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: _homeFont(context, 18, min: 15, max: 19),
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          SizedBox(width: _homeSpace(context, 7, min: 4, max: 9)),
+          _buildHeaderNotificationsButton(avatarSize),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeaderProfileAvatar(double avatarSize) {
+    final avatarUrl = _resolveAvatar(_me?["avatar"]);
+    final onlineDotSize = _homeSize(context, 14, min: 11, max: 15);
+    return GestureDetector(
+      onTap: _openProfile,
+      onLongPress: _logout,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          UserAvatar(
+            imageUrl: avatarUrl,
+            size: avatarSize,
+            backgroundColor: const Color(0xFF1A294A),
+            initialsColor: const Color(0xFFB5C8E8),
+            fallbackIcon: Icons.person_rounded,
+            iconSize: _homeSize(context, 22, min: 18, max: 24),
+          ),
+          Positioned(
+            bottom: _homeSpace(context, 1.5, min: 1, max: 2),
+            left: 0,
+            child: Container(
+              width: onlineDotSize,
+              height: onlineDotSize,
+              decoration: BoxDecoration(
+                color: const Color(0xFF2BDC77),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: const Color(0xFF071331),
+                  width: _homeSize(context, 2, min: 1.5, max: 2.5),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeaderNotificationsButton(double size) {
+    return GestureDetector(
+      onTap: _openNotifications,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: const Color(0xFF1A294A).withAlpha(230),
+              border: Border.all(color: Colors.white.withAlpha(26)),
+            ),
+            child: Icon(
+              Icons.notifications_rounded,
+              size: _homeSize(context, 18, min: 15, max: 20),
+              color: Colors.white70,
+            ),
+          ),
+          SizedBox(
+            width: _homeSize(context, 5, min: 3, max: 6),
+            height: _homeSize(context, 5, min: 3, max: 6),
+          ),
+
+          if (_unreadCount > 0)
+            Positioned(
+              top: _homeSpace(context, 4, min: 3, max: 5),
+              left: _homeSpace(context, 5, min: 4, max: 6),
+              child: Container(
+                width: _homeSize(context, 7, min: 5, max: 8),
+                height: _homeSize(context, 7, min: 5, max: 8),
+                decoration: const BoxDecoration(
+                  color: Color(0xFFFF4D6D),
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSectionHeader() {
+    return Row(
+      children: [
+        TextButton(
+          onPressed: _openSchedule,
+          style: TextButton.styleFrom(
+            foregroundColor: const Color(0xFF3892FF),
+            padding: EdgeInsets.symmetric(
+              horizontal: _homeSpace(context, 2, min: 0, max: 4),
+              vertical: _homeSpace(context, 4, min: 2, max: 6),
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.arrow_back,
+                size: _homeSize(context, 16, min: 14, max: 18),
+              ),
+              SizedBox(width: _homeSpace(context, 6, min: 4, max: 8)),
+              Text(
+                "عرض الجدول",
+                style: TextStyle(
+                  fontSize: _homeFont(context, 16, min: 14, max: 18),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const Spacer(),
+        _buildGroupSelector(),
+      ],
+    );
+  }
+
+  Widget _buildGroupSelector() {
+    final label = _groupLabel(_selectedGroup);
+    return PopupMenuButton<String>(
+      onSelected: (value) {
+        final nextGroup = _normalizeGroup(value);
+        if (nextGroup == _selectedGroup) return;
+        setState(() => _selectedGroup = nextGroup);
+        _loadScheduleForGroupDay();
+      },
+      itemBuilder: (_) => _availableGroups
+          .map(
+            (group) => PopupMenuItem(value: group, child: Text("GROUP $group")),
+          )
+          .toList(),
+      offset: Offset(0, _homeSpace(context, 40, min: 34, max: 46)),
+      color: const Color(0xFF0E1730),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(
+          _homeSize(context, 16, min: 12, max: 18),
+        ),
+      ),
+      child: Padding(
+        padding: EdgeInsets.only(top: _homeSpace(context, 6, min: 4, max: 8)),
+        child: Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: _homeSpace(context, 10, min: 7, max: 12),
+            vertical: _homeSpace(context, 5, min: 3, max: 7),
+          ),
+          decoration: BoxDecoration(
+            color: const Color(0xFF101A33),
+            borderRadius: BorderRadius.circular(
+              _homeSize(context, 14, min: 10, max: 16),
+            ),
+            border: Border.all(color: Colors.white.withAlpha(18)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            textDirection: TextDirection.rtl,
+            children: [
+              Container(
+                width: _homeSize(context, 6, min: 4, max: 7),
+                height: _homeSize(context, 6, min: 4, max: 7),
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Color(0xFF53D8FF),
+                ),
+              ),
+              SizedBox(width: _homeSpace(context, 6, min: 5, max: 8)),
+              Text(
+                label,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                  fontSize: _homeFont(context, 12, min: 10, max: 14),
+                ),
+              ),
+              SizedBox(width: _homeSpace(context, 6, min: 5, max: 8)),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: _homeSize(context, 15, min: 13, max: 17),
+                color: Colors.white.withAlpha(180),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildScheduleSection(_HomeScheduleViewState scheduleState) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final pageGap = _homeSpace(context, 4, min: 2, max: 6);
+
+        Widget frame(Widget child, {int? index, required double tiltX, required double tiltY}) {
+          final width = MediaQuery.sizeOf(context).width;
+          final compact = width < 360;
+          final page = Padding(
+            padding: EdgeInsets.symmetric(horizontal: pageGap / 2),
+            child: child,
+          );
+          if (index == null) return page;
+          return _ScheduleCarouselFrame(
+            key: ValueKey(index),
+            controller: _pageController,
+            index: index,
+            child: page,
+            tiltX: tiltX,
+            tiltY: tiltY,
+          );
+        }
+
+        if (scheduleState.loading) {
+          return frame(
+            Container(
+              decoration: _scheduleBox().copyWith(
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF315EED).withAlpha(30),
+                    blurRadius: _homeSize(context, 24, min: 16, max: 28),
+                    offset: Offset(
+                      0,
+                      _homeSpace(context, 12, min: 8, max: 14),
+                    ),
+                  ),
+                ],
+              ),
+              child: const Center(
+                child: CircularProgressIndicator(color: Colors.white),
+              ),
+            ), tiltX: 0.0, tiltY: 0.0,
+          );
+        }
+
+        if (scheduleState.cards.isEmpty) {
+          return frame(
+            Container(
+              decoration: _scheduleBox(),
+              padding: EdgeInsets.all(
+                _homeSpace(context, 24, min: 18, max: 28),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.calendar_view_month,
+                    color: Colors.white.withAlpha(180),
+                    size: _homeSize(context, 40, min: 32, max: 44),
+                  ),
+                  SizedBox(
+                    height: _homeSpace(context, 12, min: 8, max: 14),
+                  ),
+                  Text(
+                    "لا يوجد محاضرات الان",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: _homeFont(context, 17, min: 14, max: 20),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  SizedBox(height: _homeSpace(context, 8, min: 6, max: 10)),
+                  Text(
+                    "استمتع بوقتك",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white.withAlpha(155),
+                      fontSize: _homeFont(context, 15, min: 13, max: 17),
+                    ),
+                  ),
+                ],
+              ),
+            ), tiltX: 0.0, tiltY: 0.0,
+          );
+        }
+
+        return ScrollConfiguration(
+          behavior: const _NoStretchScrollBehavior(),
+          child: PageView.builder(
+            controller: _pageController,
+            physics: const ClampingScrollPhysics(),
+            clipBehavior: Clip.none,
+            itemCount: scheduleState.cards.length,
+            onPageChanged: _setActivePage,
+            itemBuilder: (_, i) {
+              const tilt = [0.0, 0.0];
+
+              return frame(
+                _ScheduleCardV2(
+                  item: scheduleState.cards[i],
+                  onTap: _openSchedule,
+                  tiltX: tilt[0],
+                  tiltY: tilt[1],
+                ),
+                index: i,
+                tiltX: tilt[0],
+                tiltY: tilt[1],
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  String _groupLabel(String group) {
+    switch (group) {
+      case "A":
+        return "GROUP A";
+      case "B":
+        return "GROUP B";
+      case "C":
+        return "GROUP C";
+      case "D":
+        return "GROUP D";
+      default:
+        return "المجموعة $group";
+    }
+  }
+
+  Widget _buildInfoBanner(String message) {
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: _homeSpace(context, 12, min: 10, max: 14),
+        vertical: _homeSpace(context, 10, min: 8, max: 12),
+      ),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFB44A).withAlpha(24),
+        borderRadius: BorderRadius.circular(
+          _homeSize(context, 14, min: 10, max: 16),
+        ),
+        border: Border.all(color: const Color(0xFFFFB44A).withAlpha(90)),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.info_outline_rounded,
+            color: Color(0xFFFFD18A),
+            size: _homeSize(context, 19, min: 16, max: 21),
+          ),
+          SizedBox(width: _homeSpace(context, 8, min: 6, max: 10)),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                color: Color(0xFFFFD18A),
+                fontSize: _homeFont(context, 14, min: 12, max: 16),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  BoxDecoration _scheduleBox() {
+    return BoxDecoration(
+      borderRadius: BorderRadius.circular(
+        _homeSize(context, 36, min: 32, max: 40),
+      ),
+      gradient: const LinearGradient(
+        begin: Alignment.topRight,
+        end: Alignment.bottomLeft,
+        colors: [Color(0xFF1C2C57), Color(0xFF121F3F)],
+      ),
+      border: Border.all(color: Colors.white.withAlpha(20)),
+    );
+  }
+}
+
+double _homeWidthScale(BuildContext context) {
+  final width = MediaQuery.sizeOf(context).shortestSide;
+  if (width <= 320) return 0.84;
+  if (width <= 360) return 0.9;
+  if (width <= 390) return 0.96;
+  if (width >= 600) return 1.08;
+  return 1.0 + ((width - 390).clamp(0, 210) / 210 * 0.08);
+}
+
+double _homeHeightScale(BuildContext context) {
+  final height = MediaQuery.sizeOf(context).height;
+  if (height <= 700) return 0.9;
+  if (height <= 780) return 0.95;
+  return 1.0;
+}
+
+double _homeScale(BuildContext context) {
+  return (_homeWidthScale(context) * 0.75) + (_homeHeightScale(context) * 0.25);
+}
+
+double _homeSize(
+  BuildContext context,
+  double value, {
+  double? min,
+  double? max,
+}) {
+  var out = value * _homeScale(context);
+  if (min != null && out < min) out = min;
+  if (max != null && out > max) out = max;
+  return out;
+}
+
+class _NoStretchScrollBehavior extends ScrollBehavior {
+  const _NoStretchScrollBehavior();
+
+  @override
+  Widget buildOverscrollIndicator(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) {
+    return child;
+  }
+}
+
+double _homeSpace(
+  BuildContext context,
+  double value, {
+  double? min,
+  double? max,
+}) {
+  return _homeSize(context, value, min: min, max: max);
+}
+
+double _homeFont(
+  BuildContext context,
+  double value, {
+  double? min,
+  double? max,
+}) {
+  return AppResponsive.font(context, value, min: min, max: max);
+}
+
+double _homeCardHeightFor(_HomeLayoutMetrics layout) {
+  final target = layout.compactWidth ? 220.0 : 240.0;
+  final maxByViewport = layout.height * (layout.compactHeight ? 0.31 : 0.265);
+  final minHeight = layout.compactWidth ? 180.0 : 190.0;
+  final maxHeight = layout.isTablet ? 252.0 : 238.0;
+  return layout
+      .size(target, min: minHeight, max: maxHeight)
+      .clamp(minHeight, maxByViewport.clamp(minHeight, maxHeight));
+}
+
+class _HomeLayoutMetrics {
+  const _HomeLayoutMetrics({
+    required this.width,
+    required this.height,
+    required this.scale,
+    required this.horizontalPadding,
+    required this.topPadding,
+    required this.bottomPadding,
+    required this.contentMaxWidth,
+  });
+
+  final double width;
+  final double height;
+  final double scale;
+  final double horizontalPadding;
+  final double topPadding;
+  final double bottomPadding;
+  final double contentMaxWidth;
+
+  bool get compactWidth => width <= 360;
+  bool get compactHeight => height <= 700;
+  bool get isTablet => width >= 600;
+
+  factory _HomeLayoutMetrics.from(
+    BuildContext context, {
+    required BoxConstraints constraints,
+  }) {
+    final media = MediaQuery.of(context);
+    final width = constraints.maxWidth.isFinite
+        ? constraints.maxWidth
+        : media.size.width;
+    final height = constraints.maxHeight.isFinite
+        ? constraints.maxHeight
+        : media.size.height;
+    return _HomeLayoutMetrics.fromSize(context, width: width, height: height);
+  }
+
+  factory _HomeLayoutMetrics.fromSize(
+    BuildContext context, {
+    required double width,
+    required double height,
+  }) {
+    final shortestSide = MediaQuery.sizeOf(context).shortestSide;
+    final widthScale = shortestSide <= 320
+        ? 0.84
+        : shortestSide <= 360
+        ? 0.9
+        : shortestSide <= 390
+        ? 0.96
+        : shortestSide >= 600
+        ? 1.08
+        : 1.0 + ((shortestSide - 390).clamp(0, 210) / 210 * 0.08);
+    final heightScale = height <= 700
+        ? 0.9
+        : height <= 780
+        ? 0.95
+        : 1.0;
+    final scale = (widthScale * 0.75) + (heightScale * 0.25);
+    final isTablet = width >= 600;
+    final horizontalPadding = (width * (isTablet ? 0.055 : 0.036))
+        .clamp(10.0, 40.0)
+        .toDouble();
+    final contentMaxWidth = (width - horizontalPadding * 2)
+        .clamp(0.0, isTablet ? 560.0 : 430.0)
+        .toDouble();
+    return _HomeLayoutMetrics(
+      width: width,
+      height: height,
+      scale: scale,
+      horizontalPadding: horizontalPadding,
+      topPadding: (height * 0.012).clamp(8.0, 18.0).toDouble(),
+      bottomPadding: (height * 0.008).clamp(4.0, 12.0).toDouble(),
+      contentMaxWidth: contentMaxWidth,
+    );
+  }
+
+  double size(double value, {double? min, double? max}) {
+    var out = value * scale;
+    if (min != null && out < min) out = min;
+    if (max != null && out > max) out = max;
+    return out;
+  }
+
+  double space(double value, {double? min, double? max}) {
+    return size(value, min: min, max: max);
+  }
+
+  double font(double value, {double? min, double? max}) {
+    final fontScale = scale.clamp(0.88, 0.98);
+    var out = value * fontScale;
+    if (min != null && out < min) out = min;
+    if (max != null && out > max) out = max;
+    return out;
+  }
+}
+
+class _SchedulePageDots extends StatelessWidget {
+  const _SchedulePageDots({required this.activePage, required this.count});
+
+  final ValueNotifier<int> activePage;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    if (count <= 1) return const SizedBox.shrink();
+    return ValueListenableBuilder<int>(
+      valueListenable: activePage,
+      builder: (context, currentPage, _) {
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: List.generate(
+            count.clamp(0, 6),
+            (i) => AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              margin: EdgeInsets.symmetric(
+                horizontal: _homeSpace(context, 4, min: 2, max: 6),
+              ),
+              width: i == currentPage
+                  ? _homeSize(context, 16, min: 12, max: 18)
+                  : _homeSize(context, 6, min: 4, max: 7),
+              height: _homeSize(context, 6, min: 4, max: 7),
+              decoration: BoxDecoration(
+                color: i == currentPage
+                    ? const Color(0xFF53D8FF)
+                    : Colors.white24,
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ScheduleCarouselFrame extends StatefulWidget {
+  const _ScheduleCarouselFrame({
+    super.key,
+    required this.controller,
+    required this.index,
+    required this.child,
+    this.tiltX = 0.0,
+    this.tiltY = 0.0,
+  });
+
+  final PageController controller;
+  final int index;
+  final Widget child;
+  final double tiltX;
+  final double tiltY;
+
+  @override
+  State<_ScheduleCarouselFrame> createState() => _ScheduleCarouselFrameState();
+}
+
+class _ScheduleCarouselFrameState extends State<_ScheduleCarouselFrame> {
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: widget.controller,
+      child: widget.child,
+      builder: (context, child) {
+        double? diff = 0.0;
+        if (widget.controller.hasClients &&
+            widget.controller.position.haveDimensions) {
+          diff = ((widget.controller.page ?? widget.controller.initialPage) -
+              widget.index) as double?;
+        } else {
+          diff = (widget.controller.initialPage - widget.index).toDouble();
+        }
+
+        // Perspective Deck Animation Logic
+        final double? absDiff = diff?.abs();
+
+        // Scaling down as it moves from center
+        final double scale = 1.0 - (absDiff! * 0.12).clamp(0.0, 0.25);
+
+        // Fade out slightly
+        final double opacity = 1.0 - (absDiff * 0.4).clamp(0.0, 1.0);
+
+        // 3D Perspective Tilt (Rotate around Y)
+        // This creates the "Deck" card flipping feel
+        final double rotationY = -diff! * 0.45;
+
+        // Vertical shift to create a stacked look
+        final double translateY = absDiff * 14.0;
+
+        // Tilt from parent if any (e.g. for hover effects)
+        final double rotationX = widget.tiltX * absDiff;
+
+        return Opacity(
+          opacity: opacity,
+          child: Transform(
+            transform: Matrix4.identity()
+              ..setEntry(3, 2, 0.0014) // Depth Perspective
+              ..rotateY(rotationY)
+              ..rotateX(rotationX)
+              ..setTranslationRaw(0.0, translateY, 0.0)
+              ..scale(scale, scale, 1.0),
+            alignment: Alignment.center,
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ScheduleCardV2 extends StatelessWidget {
+  const _ScheduleCardV2({
+    required this.item,
+    required this.onTap,
+    this.tiltX = 0.0,
+    this.tiltY = 0.0,
+  });
+
+  final Map<String, dynamic> item;
+  final VoidCallback onTap;
+  final double tiltX;
+  final double tiltY;
+
+  @override
+  Widget build(BuildContext context) {
+    final live = _isLiveSession(item);
+    final subject = _pick(item, const [
+      "subject",
+      "subject_name",
+      "name",
+    ], "محاضرة دراسية");
+    final place = _pick(item, const [
+      "place",
+      "hall",
+      "room",
+      "location",
+      "classroom",
+      "lecture_place",
+      "place_name",
+    ], "");
+    final batch = _pick(item, const [
+      "year",
+      "year_name",
+      "study_year",
+      "level",
+      "level_name",
+      "grade",
+      "grade_name",
+      "class_year",
+      "batch",
+      "section",
+      "group",
+      "ferqa",
+      "firqa",
+    ], "");
+    final day = _pick(item, const [
+      "day",
+      "weekday",
+      "date",
+      "day_label",
+    ], "اليوم");
+    final startRaw =
+        _pickValue(item, const [
+          "start_time",
+          "start",
+          "startTime",
+          "begin_time",
+          "beginTime",
+          "from_time",
+          "from",
+          "fromTime",
+          "time_from",
+          "timeFrom",
+          "lecture_start",
+          "lecture_start_time",
+          "start_at",
+        ]) ??
+        _pickByKeyFragments(item, const ["start", "from", "begin"]);
+    final endRaw =
+        _pickValue(item, const [
+          "end_time",
+          "end",
+          "endTime",
+          "finish_time",
+          "finishTime",
+          "to_time",
+          "to",
+          "toTime",
+          "time_to",
+          "timeTo",
+          "lecture_end",
+          "lecture_end_time",
+          "end_at",
+        ]) ??
+        _pickByKeyFragments(item, const ["end", "to", "finish"]);
+    final start = _formatTime(startRaw);
+    final end = _formatTime(endRaw);
+    final statusLabel = live ? "مباشر الآن" : "محاضرة";
+    final placeText = place.trim().isEmpty ? "غير محدد" : place.trim();
+    final timeText = start != "--:--" && end != "--:--"
+        ? "${_toDisplayHour(start)} - ${_toDisplayHour(end)}"
+        : _buildRangeText(start, end, item);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cardWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final cardHeight = constraints.maxHeight.isFinite
+            ? constraints.maxHeight
+            : MediaQuery.sizeOf(context).height;
+        final compact = cardWidth < 330 || cardHeight < 230;
+        final tight = cardHeight < 224;
+        final cardRadius = _homeSize(context, 36, min: 32, max: 40);
+        final iconCircle = _homeSize(
+          context,
+          compact ? 38 : 42,
+          min: compact ? 32 : 36,
+          max: compact ? 42 : 46,
+        );
+        final subjectSize = compact
+            ? _homeFont(context, 20, min: 16, max: 22)
+            : _homeFont(context, 24, min: 19, max: 26);
+        final labelSize = compact
+            ? _homeFont(context, 11.5, min: 10, max: 12.5)
+            : _homeFont(context, 12, min: 10.5, max: 13);
+        final contentGap = tight
+            ? _homeSpace(context, 5, min: 3, max: 6)
+            : compact
+            ? _homeSpace(context, 6, min: 4, max: 8)
+            : _homeSpace(context, 8, min: 6, max: 10);
+
+        return GestureDetector(
+          onTap: onTap,
+          child: ExcludeSemantics(
+            child: Transform(
+              transform: Matrix4.identity()
+                ..setEntry(3, 2, 0.0015) // Perspective
+                ..rotateX(tiltX)
+                ..rotateY(tiltY),
+              alignment: Alignment.center,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(cardRadius),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(cardRadius),
+                      gradient: LinearGradient(
+                        begin: Alignment.topRight,
+                        end: Alignment.bottomLeft,
+                        colors: [
+                          const Color(0xFF1C2C57).withAlpha(140),
+                          const Color(0xFF121F3F).withAlpha(160),
+                        ],
+                      ),
+                      border: Border.all(
+                        color: Colors.white.withAlpha(live ? 60 : 30),
+                        width: live ? 1.5 : 1.0,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF315EED).withAlpha(20),
+                          blurRadius: _homeSize(context, 24, min: 16, max: 28),
+                          offset: Offset(0, _homeSpace(context, 12, min: 8, max: 14)),
+                        ),
+                      ],
+                    ),
+                    child: Stack(
+                      children: [
+                        // Glass Shine Effect
+                        Positioned.fill(
+                          child: Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(cardRadius),
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                stops: const [0.0, 0.45, 0.5, 0.55, 1.0],
+                                colors: [
+                                  Colors.white.withAlpha(0),
+                                  Colors.white.withAlpha(0),
+                                  Colors.white.withAlpha(25),
+                                  Colors.white.withAlpha(0),
+                                  Colors.white.withAlpha(0),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            _homeSpace(context, 12, min: 9, max: 14),
+                            _homeSpace(context, 10, min: 7, max: 12),
+                            _homeSpace(context, 12, min: 9, max: 14),
+                            _homeSpace(context, 10, min: 7, max: 12),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: _homeSpace(context, 10, min: 8, max: 12),
+                                      vertical: _homeSpace(context, 4, min: 3, max: 5),
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF0D1D3D).withAlpha(180),
+                                      borderRadius: BorderRadius.circular(
+                                        _homeSize(context, 12, min: 10, max: 14),
+                                      ),
+                                      border: Border.all(color: Colors.white.withAlpha(20)),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Directionality(
+                                          textDirection:
+                                              RegExp(r"\d").hasMatch(
+                                                _normalizeDigits(_formatDayLabel(day)),
+                                              )
+                                              ? TextDirection.ltr
+                                              : TextDirection.rtl,
+                                          child: Text(
+                                            _formatDayLabel(day),
+                                            style: TextStyle(
+                                              color: const Color(0xFF53D8FF),
+                                              fontSize: _homeFont(
+                                                context,
+                                                11,
+                                                min: 9.5,
+                                                max: 12,
+                                              ),
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: _homeSpace(context, 5, min: 3, max: 6),
+                                        ),
+                                        Icon(
+                                          Icons.calendar_today_outlined,
+                                          size: _homeSize(context, 12, min: 10, max: 13),
+                                          color: const Color(0xFF53D8FF),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  Container(
+                                    width: iconCircle,
+                                    height: iconCircle,
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF37318B).withAlpha(150),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Icon(
+                                      Icons.analytics_outlined,
+                                      size: _homeSize(context, 21, min: 18, max: 23),
+                                      color: const Color(0xFFAEA1FF),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              SizedBox(height: contentGap),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: Text(
+                                  subject,
+                                  textAlign: TextAlign.right,
+                                  maxLines: compact ? 2 : 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: subjectSize,
+                                    fontWeight: FontWeight.w800,
+                                    height: 1.0,
+                                  ),
+                                ),
+                              ),
+                              SizedBox(height: contentGap),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: Text(
+                                  _formatBatchLabel(batch),
+                                  textAlign: TextAlign.right,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white.withAlpha(165),
+                                    fontSize: labelSize,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                              SizedBox(height: contentGap),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: Container(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: _homeSpace(context, 10, min: 8, max: 12),
+                                    vertical: _homeSpace(context, 4, min: 2, max: 5),
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF37318B).withAlpha(180),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    statusLabel,
+                                    style: TextStyle(
+                                      color: const Color(0xFFAEA1FF),
+                                      fontSize: _homeFont(
+                                        context,
+                                        10.5,
+                                        min: 9.5,
+                                        max: 11.5,
+                                      ),
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const Spacer(),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: _ScheduleInfoBox(
+                                      title: "التوقيت",
+                                      value: timeText,
+                                      icon: Icons.access_time_rounded,
+                                      dense: compact,
+                                      forceLtrValue: RegExp(
+                                        r"\d",
+                                      ).hasMatch(_normalizeDigits(timeText)),
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: compact
+                                        ? _homeSpace(context, 6, min: 4, max: 8)
+                                        : _homeSpace(context, 10, min: 8, max: 12),
+                                  ),
+                                  Expanded(
+                                    child: _ScheduleInfoBox(
+                                      title: "المكان",
+                                      value: placeText,
+                                      icon: Icons.location_on_outlined,
+                                      dense: compact,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ScheduleInfoBox extends StatelessWidget {
+  const _ScheduleInfoBox({
+    required this.title,
+    required this.value,
+    required this.icon,
+    this.dense = false,
+    this.forceLtrValue = false,
+  });
+
+  final String title;
+  final String value;
+  final IconData icon;
+  final bool dense;
+  final bool forceLtrValue;
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final compact = width <= 360;
+    final horizontalPad = dense
+        ? _homeSpace(context, 8, min: 6, max: 10)
+        : _homeSpace(context, 10, min: 8, max: 12);
+    final verticalPad = dense
+        ? _homeSpace(context, 6, min: 4, max: 8)
+        : _homeSpace(context, 8, min: 6, max: 10);
+    return Container(
+      padding: EdgeInsets.fromLTRB(
+        horizontalPad,
+        verticalPad,
+        horizontalPad,
+        verticalPad,
+      ),
+      decoration: BoxDecoration(
+        color: const Color(0xFF091327).withAlpha(204),
+        borderRadius: BorderRadius.circular(
+          _homeSize(context, dense ? 18 : 22, min: 14, max: 26),
+        ),
+        border: Border.all(color: Colors.white.withAlpha(14)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: _homeSize(context, dense ? 12 : 14, min: 11, max: 16),
+                color: const Color(0xFF8CA0BF),
+              ),
+              SizedBox(width: _homeSpace(context, 4, min: 3, max: 5)),
+              Text(
+                title,
+                style: TextStyle(
+                  color: Colors.white.withAlpha(142),
+                  fontSize: _homeFont(
+                    context,
+                    dense ? 9.5 : 10.5,
+                    min: 9,
+                    max: 11.5,
+                  ),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: _homeSpace(context, 4, min: 2, max: 5)),
+          Directionality(
+            textDirection: forceLtrValue
+                ? TextDirection.ltr
+                : TextDirection.rtl,
+            child: Text(
+              value,
+              maxLines: compact ? 2 : 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: forceLtrValue ? TextAlign.left : TextAlign.right,
+              style: TextStyle(
+                color: Color(0xFFC8D6F2),
+                fontSize: _homeFont(
+                  context,
+                  dense ? 12.5 : 13.5,
+                  min: 11,
+                  max: 14,
+                ),
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+
+class _Premium3DIcon extends StatelessWidget {
+  const _Premium3DIcon({
+    required this.icon,
+    required this.color,
+    required this.angleX,
+    required this.angleY,
+    required this.angleZ,
+    this.size = 32,
+    this.offset = 4.0,
+  });
+
+  final IconData icon;
+  final Color color;
+  final double angleX;
+  final double angleY;
+  final double angleZ;
+  final double size;
+  final double offset;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        // 3D Depth Layers
+        for (int i = 5; i > 0; i--)
+          Transform(
+            transform: Matrix4.identity()
+              ..setEntry(3, 2, 0.001)
+              ..rotateX(angleX)
+              ..rotateY(angleY)
+              ..rotateZ(angleZ)
+              ..setTranslationRaw(0.0, 0.0, -i * offset),
+            alignment: Alignment.center,
+            child: Icon(
+              icon,
+              size: size,
+              color: color.withValues(alpha: 0.1 * (6 - i)),
+            ),
+          ),
+        // Main Glossy Surface
+        Transform(
+          transform: Matrix4.identity()
+            ..setEntry(3, 2, 0.001)
+            ..rotateX(angleX)
+            ..rotateY(angleY)
+            ..rotateZ(angleZ),
+          alignment: Alignment.center,
+          child: ShaderMask(
+            shaderCallback: (bounds) => LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Colors.white,
+                color,
+                color.withValues(alpha: 0.8),
+              ],
+              stops: const [0.0, 0.4, 1.0],
+            ).createShader(bounds),
+            child: Icon(
+              icon,
+              size: size,
+              color: Colors.white,
+            ),
+          ),
+        ),
+        // Subtle Reflection Highlight
+        Transform(
+          transform: Matrix4.identity()
+            ..setEntry(3, 2, 0.001)
+            ..rotateX(angleX)
+            ..rotateY(angleY)
+            ..rotateZ(angleZ)
+            ..setTranslationRaw(2.0, -2.0, 1.0),
+          alignment: Alignment.center,
+          child: Icon(
+            icon,
+            size: size,
+            color: Colors.white.withValues(alpha: 0.2),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _QuickActionSmallCard extends StatelessWidget {
+  const _QuickActionSmallCard({
+    required this.title,
+    required this.icon,
+    required this.iconColor,
+    required this.onTap,
+    required this.width,
+    this.tiltX = 0.0,
+    this.tiltY = 0.0,
+  });
+
+  final String title;
+  final IconData icon;
+  final Color iconColor;
+  final VoidCallback onTap;
+  final double width;
+  final double tiltX;
+  final double tiltY;
+
+  @override
+  Widget build(BuildContext context) {
+    final cardRadius = _homeSize(context, 36, min: 32, max: 40);
+
+    return ExcludeSemantics(
+      child: Transform(
+        transform: Matrix4.identity()
+          ..setEntry(3, 2, 0.0015) // Perspective
+          ..rotateX(tiltX)
+          ..rotateY(tiltY),
+        alignment: Alignment.center,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(cardRadius),
+          onTap: () {
+            HapticFeedback.lightImpact();
+            onTap();
+          },
+          child: Container(
+            width: width,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(cardRadius),
+              gradient: const LinearGradient(
+                begin: Alignment.topRight,
+                end: Alignment.bottomLeft,
+                colors: [Color(0xFF152750), Color(0xFF122342)],
+              ),
+              border: Border.all(color: Colors.white.withAlpha(15)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withAlpha(60),
+                  blurRadius: 15,
+                  offset: const Offset(5, 10),
+                ),
+              ],
+            ),
+            padding: EdgeInsets.all(_homeSpace(context, 12, min: 8, max: 16)),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                _Premium3DIcon(
+                  icon: icon,
+                  color: iconColor,
+                  angleX: title == "الجدول الدراسي"
+                      ? 0.3
+                      : (title == "المواد الدراسية" ? 0.15 : -0.1),
+                  angleY: title == "حاسبة المعدل"
+                      ? -0.45
+                      : (title == "الملف الشخصي" ? 0.45 : 0.0),
+                  angleZ: title == "المساعد الذكي" ? 0.4 : 0.0,
+                  size: _homeSize(context, 34, min: 30, max: 38),
+                  offset: 3.5,
+                ),
+                SizedBox(height: _homeSpace(context, 8, min: 6, max: 10)),
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: _homeFont(context, 12.5, min: 11, max: 14),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String _pick(Map<String, dynamic> item, List<String> keys, String fallback) {
+  for (final key in keys) {
+    final v = item[key];
+    if (v != null && v.toString().trim().isNotEmpty) return v.toString();
+  }
+  return fallback;
+}
+
+String _formatBatchLabel(String raw) {
+  final text = raw.trim();
+  if (text.isEmpty) return "محاضرة";
+  if (text.contains("فرقة") || text.contains("الفرقة")) return text;
+  return "GROUP $text";
+}
+
+dynamic _pickValue(Map<String, dynamic> item, List<String> keys) {
+  for (final key in keys) {
+    final v = item[key];
+    if (v != null && v.toString().trim().isNotEmpty) return v;
+  }
+  for (final parent in const [
+    "time",
+    "slot",
+    "session",
+    "lecture",
+    "schedule",
+  ]) {
+    final nested = item[parent];
+    if (nested is Map) {
+      for (final key in keys) {
+        final v = nested[key];
+        if (v != null && v.toString().trim().isNotEmpty) return v;
+      }
+    }
+  }
+  return null;
+}
+
+dynamic _pickByKeyFragments(Map<String, dynamic> item, List<String> fragments) {
+  for (final entry in item.entries) {
+    final key = entry.key.toLowerCase().replaceAll(RegExp(r"[\s_\-/]"), "");
+    if (fragments.any((f) => key.contains(f))) {
+      final v = entry.value;
+      if (v != null && v is! Map && v.toString().trim().isNotEmpty) return v;
+    }
+  }
+  for (final nested in item.values) {
+    if (nested is Map) {
+      final mapped = _pickByKeyFragments(
+        Map<String, dynamic>.from(nested),
+        fragments,
+      );
+      if (mapped != null) return mapped;
+    }
+  }
+  return null;
+}
+
+String _buildRangeText(String start, String end, Map<String, dynamic> item) {
+  final rawStart =
+      _pickValue(item, const [
+        "start_time",
+        "start",
+        "startTime",
+        "begin_time",
+        "beginTime",
+        "from_time",
+        "from",
+        "fromTime",
+        "time_from",
+        "timeFrom",
+        "lecture_start",
+        "lecture_start_time",
+        "start_at",
+      ])?.toString().trim() ??
+      _pickByKeyFragments(item, const [
+        "start",
+        "from",
+        "begin",
+      ])?.toString().trim();
+  final rawEnd =
+      _pickValue(item, const [
+        "end_time",
+        "end",
+        "endTime",
+        "finish_time",
+        "finishTime",
+        "to_time",
+        "to",
+        "toTime",
+        "time_to",
+        "timeTo",
+        "lecture_end",
+        "lecture_end_time",
+        "end_at",
+      ])?.toString().trim() ??
+      _pickByKeyFragments(item, const [
+        "end",
+        "to",
+        "finish",
+      ])?.toString().trim();
+  if (start != "--:--" && end != "--:--") {
+    return "من ${_toDisplayHour(start)} إلى ${_toDisplayHour(end)}";
+  }
+  if (rawStart != null &&
+      rawStart.isNotEmpty &&
+      rawEnd != null &&
+      rawEnd.isNotEmpty) {
+    return "من $rawStart إلى $rawEnd";
+  }
+  if (rawStart != null && rawStart.isNotEmpty) return "تبدأ $rawStart";
+  if (rawEnd != null && rawEnd.isNotEmpty) return "تنتهي $rawEnd";
+  final fromSingleField = _extractRangeFromSingleField(item);
+  if (fromSingleField != null)
+    return "من ${fromSingleField[0]} إلى ${fromSingleField[1]}";
+  if (start != "--:--") return "تبدأ ${_toDisplayHour(start)}";
+  if (end != "--:--") return "تنتهي ${_toDisplayHour(end)}";
+  return "ميعاد المحاضرة غير متاح";
+}
+
+String _formatDayLabel(String raw) {
+  final text = _normalizeDigits(raw.trim());
+  if (text.isEmpty) return "اليوم";
+  final key = text.toLowerCase().replaceAll(RegExp(r"[\s_\-/]"), "");
+  const map = <String, String>{
+    "monday": "الاثنين",
+    "mon": "الاثنين",
+    "الاثنين": "الاثنين",
+    "الإثنين": "الاثنين",
+    "tuesday": "الثلاثاء",
+    "tue": "الثلاثاء",
+    "الثلاثاء": "الثلاثاء",
+    "wednesday": "الأربعاء",
+    "wed": "الأربعاء",
+    "الاربعاء": "الأربعاء",
+    "الأربعاء": "الأربعاء",
+    "thursday": "الخميس",
+    "thu": "الخميس",
+    "الخميس": "الخميس",
+    "friday": "الجمعة",
+    "fri": "الجمعة",
+    "الجمعة": "الجمعة",
+    "saturday": "السبت",
+    "sat": "السبت",
+    "السبت": "السبت",
+    "sunday": "الأحد",
+    "sun": "الأحد",
+    "الاحد": "الأحد",
+    "الأحد": "الأحد",
+  };
+  final mapped = map[key];
+  if (mapped != null) return mapped;
+  final parsed = DateTime.tryParse(text);
+  if (parsed == null) return raw.trim();
+  return "${parsed.year}/${parsed.month.toString().padLeft(2, "0")}/${parsed.day.toString().padLeft(2, "0")}";
+}
+
+List<String>? _extractRangeFromSingleField(Map<String, dynamic> item) {
+  const keys = [
+    "time",
+    "time_range",
+    "range",
+    "slot",
+    "lecture_time",
+    "session_time",
+    "lectureTime",
+    "sessionTime",
+  ];
+  for (final key in keys) {
+    final raw = item[key]?.toString().trim();
+    if (raw == null || raw.isEmpty) continue;
+    final text = _normalizeDigits(raw);
+    final matches = RegExp(r"\d{1,2}(?:[:.]\d{2})?").allMatches(text);
+    if (matches.length >= 2) {
+      final s = _formatTime(matches.elementAt(0).group(0));
+      final e = _formatTime(matches.elementAt(1).group(0));
+      if (s != "--:--" && e != "--:--") return [s, e];
+    }
+  }
+  return null;
+}
+
+String _formatTime(dynamic value) {
+  if (value == null) return "--:--";
+
+  if (value is num) {
+    final n = value.toInt();
+    if (n > 1000000000) {
+      final ms = n > 100000000000 ? n : n * 1000;
+      final dt = DateTime.fromMillisecondsSinceEpoch(ms);
+      return _hhmm(dt.hour, dt.minute);
+    }
+    if (n >= 0 && n <= 2359) {
+      final h = n ~/ 100;
+      final m = n % 100;
+      if (h <= 23 && m <= 59) return _hhmm(h, m);
+    }
+  }
+
+  final text = _normalizeDigits(value.toString().trim());
+  if (text.isEmpty) return "--:--";
+
+  final parsedDate = DateTime.tryParse(text);
+  if (parsedDate != null) return _hhmm(parsedDate.hour, parsedDate.minute);
+
+  final upper = text.toUpperCase();
+  final ampm = RegExp(
+    r"^(\d{1,2})(?:([:.])(\d{2})?)?\s*(AM|PM)$",
+  ).firstMatch(upper);
+  if (ampm != null) {
+    var h = int.tryParse(ampm.group(1)!);
+    final sep = ampm.group(2);
+    final mmText = ampm.group(3);
+    final marker = ampm.group(4);
+    if (sep == ":" && mmText == null) return "--:--";
+    final mm = int.tryParse(mmText ?? "00");
+    if (h == null || mm == null || h < 1 || h > 12 || mm > 59) return "--:--";
+    if (h == 12) h = 0;
+    if (marker == "PM") h += 12;
+    return _hhmm(h, mm);
+  }
+
+  final m = RegExp(
+    r"^(\d{1,2})(?:[:.](\d{2})(?:[:.]\d{2})?)?$",
+  ).firstMatch(text);
+  if (m == null) return "--:--";
+  final h = int.tryParse(m.group(1)!);
+  final mm = int.tryParse(m.group(2) ?? "00");
+  if (h == null || mm == null || h > 23 || mm > 59) return "--:--";
+  return _hhmm(h, mm);
+}
+
+DateTime? _todayTime(dynamic value) {
+  final hhmm = _formatTime(value);
+  if (hhmm == "--:--") return null;
+  final parts = hhmm.split(":");
+  final h = int.tryParse(parts[0]);
+  final mm = int.tryParse(parts[1]);
+  if (h == null || mm == null) return null;
+  final now = DateTime.now();
+  return DateTime(now.year, now.month, now.day, h, mm);
+}
+
+bool _isLiveSession(Map<String, dynamic> item) {
+  final day = item["day"]?.toString();
+  if (day != null && day.trim().isNotEmpty && !_isToday(day)) return false;
+  final start = _todayTime(
+    _pickValue(item, const [
+          "start_time",
+          "start",
+          "startTime",
+          "begin_time",
+          "beginTime",
+          "from_time",
+          "from",
+          "fromTime",
+          "time_from",
+          "timeFrom",
+        ]) ??
+        _pickByKeyFragments(item, const ["start", "from", "begin"]),
+  );
+  final end = _todayTime(
+    _pickValue(item, const [
+          "end_time",
+          "end",
+          "endTime",
+          "finish_time",
+          "finishTime",
+          "to_time",
+          "to",
+          "toTime",
+          "time_to",
+          "timeTo",
+        ]) ??
+        _pickByKeyFragments(item, const ["end", "to", "finish"]),
+  );
+  if (start == null || end == null) return false;
+  final now = DateTime.now();
+  return (now.isAtSameMomentAs(start) || now.isAfter(start)) &&
+      now.isBefore(end);
+}
+
+int _scheduleSortComparator(Map<String, dynamic> a, Map<String, dynamic> b) {
+  final today = DateTime.now().weekday;
+  final ad = _dayNumber(a["day"]?.toString());
+  final bd = _dayNumber(b["day"]?.toString());
+  final ar = ad == null ? 99 : (ad - today + 7) % 7;
+  final br = bd == null ? 99 : (bd - today + 7) % 7;
+  if (ar != br) return ar.compareTo(br);
+  final aStart =
+      _pickValue(a, const [
+        "start_time",
+        "start",
+        "startTime",
+        "begin_time",
+        "beginTime",
+        "from_time",
+        "from",
+        "fromTime",
+        "time_from",
+        "timeFrom",
+      ]) ??
+      _pickByKeyFragments(a, const ["start", "from", "begin"]);
+  final bStart =
+      _pickValue(b, const [
+        "start_time",
+        "start",
+        "startTime",
+        "begin_time",
+        "beginTime",
+        "from_time",
+        "from",
+        "fromTime",
+        "time_from",
+        "timeFrom",
+      ]) ??
+      _pickByKeyFragments(b, const ["start", "from", "begin"]);
+  return _timeMinutes(aStart).compareTo(_timeMinutes(bStart));
+}
+
+int _timeMinutes(dynamic value) {
+  final hhmm = _formatTime(value);
+  if (hhmm == "--:--") return 9999;
+  final parts = hhmm.split(":");
+  final h = int.tryParse(parts[0]);
+  final mm = int.tryParse(parts[1]);
+  if (h == null || mm == null) return 9999;
+  return (h * 60) + mm;
+}
+
+bool _isToday(String day) {
+  final d = _dayNumber(day);
+  if (d == null) return false;
+  return d == DateTime.now().weekday;
+}
+
+int? _dayNumber(String? raw) {
+  if (raw == null) return null;
+  final key = _normalizeDigits(
+    raw.toLowerCase(),
+  ).replaceAll(RegExp(r"[\s_\-/]"), "");
+  const map = <String, int>{
+    "monday": DateTime.monday,
+    "mon": DateTime.monday,
+    "الاثنين": DateTime.monday,
+    "الإثنين": DateTime.monday,
+    "tuesday": DateTime.tuesday,
+    "tue": DateTime.tuesday,
+    "الثلاثاء": DateTime.tuesday,
+    "wednesday": DateTime.wednesday,
+    "wed": DateTime.wednesday,
+    "الاربعاء": DateTime.wednesday,
+    "الأربعاء": DateTime.wednesday,
+    "thursday": DateTime.thursday,
+    "thu": DateTime.thursday,
+    "الخميس": DateTime.thursday,
+    "friday": DateTime.friday,
+    "fri": DateTime.friday,
+    "الجمعة": DateTime.friday,
+    "saturday": DateTime.saturday,
+    "sat": DateTime.saturday,
+    "السبت": DateTime.saturday,
+    "sunday": DateTime.sunday,
+    "sun": DateTime.sunday,
+    "الاحد": DateTime.sunday,
+    "الأحد": DateTime.sunday,
+  };
+  return map[key];
+}
+
+String _hhmm(int hour, int minute) {
+  return "${hour.toString().padLeft(2, "0")}:${minute.toString().padLeft(2, "0")}";
+}
+
+String _toDisplayHour(String hhmm) {
+  if (hhmm == "--:--") return hhmm;
+  final parts = hhmm.split(":");
+  if (parts.length < 2) return hhmm;
+  final h = int.tryParse(parts[0]);
+  final m = int.tryParse(parts[1]);
+  if (h == null || m == null) return hhmm;
+  final h12 = h % 12 == 0 ? 12 : h % 12;
+  return "${h12.toString().padLeft(2, "0")}:${m.toString().padLeft(2, "0")}";
+}
+
+String _normalizeDigits(String input) {
+  const east = ["٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"];
+  const persian = ["۰", "۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹"];
+  var out = input;
+  for (var i = 0; i < 10; i++) {
+    out = out.replaceAll(east[i], "$i");
+    out = out.replaceAll(persian[i], "$i");
+  }
+  return out;
+}

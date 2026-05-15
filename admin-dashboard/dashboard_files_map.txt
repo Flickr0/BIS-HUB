@@ -1,0 +1,55 @@
+﻿Dashboard Files Map
+Project: admin-dashboard
+
+Notes:
+- This map focuses on source and config files.
+- Excluded: node_modules/, dist/
+
+admin-dashboard/
+  index.html
+  package.json
+  package-lock.json
+  vite.config.js
+  tailwind.config.js
+  postcss.config.js
+  admin-dashboard.rar
+  dashboard_files_map.txt
+
+  src/
+    main.jsx
+    App.jsx
+    index.css
+
+    api/
+      axios.js
+      auth.js
+      dashboard.js
+      forum.js
+      forumSubs.js
+      notes.js
+      notifications.js
+      orders.js
+      schedule.js
+      study.js
+      subjects.js
+      users.js
+
+    components/
+      Layout.jsx
+      ProtectedRoute.jsx
+      Sidebar.jsx
+      StatCard.jsx
+      Topbar.jsx
+
+    pages/
+      Dashboard.jsx
+      Login.jsx
+      Users.jsx
+      Notes.jsx
+      Orders.jsx
+      Subjects.jsx
+      Files.jsx
+      Forum.jsx
+      ForumSubs.jsx
+      Notifications.jsx
+      Schedule.jsx

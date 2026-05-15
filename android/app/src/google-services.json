@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "163630425497",
+    "project_id": "bis-hub-e7515",
+    "storage_bucket": "bis-hub-e7515.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:163630425497:android:5b25c5c794acc374c01f08",
+        "android_client_info": {
+          "package_name": "com.example.bis_alazhar"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "163630425497-mjcbbq8dovagl0rjj55j0c26sd5f0e5o.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.bis_alazhar",
+            "certificate_hash": "cf3f1fe02ca153021975f77059814f5dd288c5ed"
+          }
+        },
+        {
+          "client_id": "163630425497-ba6ouhvsha97sla3ca9amehhm9rdrja7.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBh0ifx5UFFcfS49ZbHaSI4uqSUSgASyV4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "163630425497-ba6ouhvsha97sla3ca9amehhm9rdrja7.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
