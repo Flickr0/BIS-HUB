@@ -133,6 +133,8 @@ class ProfileApi {
     String? linkedinLink,
     String? xLink,
     bool? hidePrivateInfo,
+    int? studyYear,
+    String? studyGroup,
   }) async {
     final data = <String, dynamic>{};
     void put(String key, String? value) {
@@ -152,6 +154,12 @@ class ProfileApi {
     put("x_link", xLink);
     if (hidePrivateInfo != null) {
       data["hide_private_info"] = hidePrivateInfo;
+    }
+    if (studyYear != null) {
+      data["study_year"] = studyYear;
+    }
+    if (studyGroup != null) {
+      data["study_group"] = studyGroup.trim().toUpperCase();
     }
 
     try {

@@ -5,6 +5,8 @@ class TokenStorage {
   static const _universityIdKey = "university_id";
   static const _scheduleGroupKeyPrefix = "schedule_group";
   static const _scheduleGroupsKeyPrefix = "schedule_groups";
+  static const _studyYearKey = "study_year";
+  static const _studyGroupKey = "study_group";
 
   static SharedPreferences? _prefs;
   static Future<SharedPreferences>? _prefsInFlight;
@@ -18,6 +20,11 @@ class TokenStorage {
   static final Set<String> _loadedScheduleGroupScopes = <String>{};
   static final Map<String, List<String>?> _cachedScheduleGroupsByScope = {};
   static final Set<String> _loadedScheduleGroupsScopes = <String>{};
+
+  static int? _cachedStudyYear;
+  static bool _studyYearLoaded = false;
+  static String? _cachedStudyGroup;
+  static bool _studyGroupLoaded = false;
 
   static String _normalizeScope(String scope) {
     final trimmed = scope.trim();
@@ -141,6 +148,37 @@ class TokenStorage {
         stored == null ? null : List<String>.from(stored);
     _loadedScheduleGroupsScopes.add(normalizedScope);
     return stored == null ? null : List<String>.from(stored);
+  }
+
+  static Future<void> saveStudyYear(int year) async {
+    final prefs = await _getPrefs();
+    await prefs.setInt(_studyYearKey, year);
+    _cachedStudyYear = year;
+    _studyYearLoaded = true;
+  }
+
+  static Future<int?> getStudyYear() async {
+    if (_studyYearLoaded) return _cachedStudyYear;
+    final prefs = await _getPrefs();
+    _cachedStudyYear = prefs.getInt(_studyYearKey);
+    _studyYearLoaded = true;
+    return _cachedStudyYear;
+  }
+
+  static Future<void> saveStudyGroup(String group) async {
+    final normalized = group.trim().toUpperCase();
+    final prefs = await _getPrefs();
+    await prefs.setString(_studyGroupKey, normalized);
+    _cachedStudyGroup = normalized;
+    _studyGroupLoaded = true;
+  }
+
+  static Future<String?> getStudyGroup() async {
+    if (_studyGroupLoaded) return _cachedStudyGroup;
+    final prefs = await _getPrefs();
+    _cachedStudyGroup = prefs.getString(_studyGroupKey);
+    _studyGroupLoaded = true;
+    return _cachedStudyGroup;
   }
 
   static Future<void> clear() async {

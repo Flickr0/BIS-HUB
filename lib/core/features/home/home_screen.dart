@@ -1,38 +1,43 @@
 import "dart:async";
 import "dart:math" as math;
 import "dart:ui";
+import "package:bis_alazhar/app/theme_tokens.dart";
 import "package:bis_alazhar/app/theme_controller.dart";
+import "package:bis_alazhar/core/constants/app_strings.dart";
 import "package:bis_alazhar/core/utils/app_responsive.dart";
 import "package:bis_alazhar/app/widgets/aurora_background.dart";
 import "package:bis_alazhar/app/widgets/user_avatar.dart";
-import "package:bis_alazhar/app/theme.dart";
+import "package:bis_alazhar/app/widgets/appearance_sheet.dart";
 import "package:bis_alazhar/core/api/api_client.dart";
 import "package:bis_alazhar/core/features/notifications/controllers/notifications_controller.dart";
 import "package:bis_alazhar/core/features/notes/controllers/notes_controller.dart";
 import "package:bis_alazhar/core/features/profile/controllers/profile_controller.dart";
 import "package:bis_alazhar/core/storage/token_storage.dart";
+import "package:dio/dio.dart";
 import "package:firebase_auth/firebase_auth.dart";
+import "package:flutter/foundation.dart";
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:google_sign_in/google_sign_in.dart";
 import "package:provider/provider.dart";
+import "../auth/auth_api.dart";
 import "../auth/login_screen.dart";
 import "../forum/forum_api.dart";
 import "../forum/controllers/forum_subs_controller.dart";
-import "../forum/forum_subs_screen.dart";
-import "../assistant/assistant_chat_screen.dart";
 import "../focus_mode/focus_blocker_service.dart";
 import "../focus_mode/focus_interruption_screen.dart";
 import "../focus_mode/focus_mode_screen.dart";
-import "../notifications/notifications_screen.dart";
 import "../profile/profile_api.dart";
-import "../profile/profile_screen.dart";
 import "../../api/endpoints.dart";
 import "../study/repositories/schedule_repository_impl.dart";
-import "../study/schedule_screen.dart";
 import "../study/study_api.dart";
-import "../study/years_screen.dart";
-import "../gpa_calculator/gpa_calc.dart";
+import "../assistant/assistant_chat_screen.dart" deferred as assistant;
+import "../forum/forum_subs_screen.dart" deferred as forum_subs;
+import "../gpa_calculator/gpa_calc.dart" deferred as gpa;
+import "../notifications/notifications_screen.dart" deferred as notifications;
+import "../profile/profile_screen.dart" deferred as profile_screen;
+import "../study/schedule_screen.dart" deferred as schedule;
+import "../study/years_screen.dart" deferred as years;
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -128,9 +133,10 @@ class _PremiumBottomNavBarState extends State<PremiumBottomNavBar>
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isDark = colorScheme.brightness == Brightness.dark;
     final accent = colorScheme.secondary;
     final primary = colorScheme.primary;
-    final surface = colorScheme.surface;
+    final navBarColor = isDark ? AppColors.navBarBg : AppColors.lightNavBarBg;
     final radius = widget.height / 2;
     final innerPadding = EdgeInsets.symmetric(
       horizontal: context.rs(6, min: 5, max: 8),
@@ -144,14 +150,15 @@ class _PremiumBottomNavBarState extends State<PremiumBottomNavBar>
         child: DecoratedBox(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(radius),
-            boxShadow: [
+            color: isDark ? navBarColor : null,
+            boxShadow: isDark ? AppShadows.protectedGlow : [
               BoxShadow(
-                color: primary.withAlpha(colorScheme.brightness == Brightness.dark ? 35 : 15),
+                color: primary.withAlpha(15),
                 blurRadius: context.rs(30, min: 22, max: 40),
                 offset: Offset(0, context.rs(16, min: 10, max: 22)),
               ),
               BoxShadow(
-                color: Colors.black.withAlpha(colorScheme.brightness == Brightness.dark ? 76 : 25),
+                color: Colors.black.withAlpha(25),
                 blurRadius: context.rs(22, min: 16, max: 30),
                 offset: Offset(0, context.rs(12, min: 8, max: 18)),
               ),
@@ -160,31 +167,17 @@ class _PremiumBottomNavBarState extends State<PremiumBottomNavBar>
           child: DecoratedBox(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(radius),
-              // تحسين التدرج اللوني ليكون أكثر إشراقاً (Vibrant) ليحاكي تأثير البلور
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  surface.withAlpha(colorScheme.brightness == Brightness.dark ? 180 : 230),
-                  Color.lerp(surface, accent, 0.08)!.withAlpha(colorScheme.brightness == Brightness.dark ? 160 : 210),
-                  surface.withAlpha(colorScheme.brightness == Brightness.dark ? 180 : 230),
-                ],
-              ),
+              color: isDark ? null : navBarColor,
+              gradient: isDark ? AppGradients.cardGradient : null,
               boxShadow: [
-                // إضافة توهج خفيف بلون الـ Primary لإعطاء حياة للشريط
                 BoxShadow(
-                  color: primary.withAlpha(30),
-                  blurRadius: 20,
-                  spreadRadius: -5,
-                ),
-                BoxShadow(
-                  color: Colors.black.withAlpha(colorScheme.brightness == Brightness.dark ? 80 : 30),
+                  color: Colors.black.withAlpha(isDark ? 80 : 30),
                   blurRadius: 15,
                   offset: const Offset(0, 8),
                 ),
               ],
               border: Border.all(
-                color: colorScheme.onSurface.withAlpha(45),
+                color: colorScheme.onSurface.withAlpha(20),
                 width: 0.8,
               ),
             ),
@@ -199,7 +192,8 @@ class _PremiumBottomNavBarState extends State<PremiumBottomNavBar>
                     selectionProgress: selectionT,
                     fromVisualIndex: _fromVisualIndex,
                     toVisualIndex: _toVisualIndex,
-                    surfaceColor: Colors.transparent, // جعلها شفافة لأننا رسمنا الخلفية في الـ DecoratedBox
+                    surfaceColor: Colors
+                        .transparent, // جعلها شفافة لأننا رسمنا الخلفية في الـ DecoratedBox
                     primary: primary,
                     accent: accent,
                     outline: colorScheme.outlineVariant,
@@ -210,21 +204,21 @@ class _PremiumBottomNavBarState extends State<PremiumBottomNavBar>
                       children: [
                         _PremiumNavItem(
                           icon: Icons.notifications_rounded,
-                          label: "التنبيهات",
+                          label: AppStrings.notificationsLabel,
                           active: widget.selectedIndex == 1,
                           flex: widget.selectedIndex == 1 ? 2 : 1,
                           onTap: () => widget.onTabSelected(1),
                         ),
                         _PremiumNavItem(
                           icon: Icons.calendar_month_rounded,
-                          label: "الجدول",
+                          label: AppStrings.scheduleLabel,
                           active: widget.selectedIndex == 2,
                           flex: widget.selectedIndex == 2 ? 2 : 1,
                           onTap: () => widget.onTabSelected(2),
                         ),
                         _PremiumNavItem(
                           icon: Icons.home_rounded,
-                          label: "الرئيسية",
+                          label: AppStrings.homeLabel,
                           active: widget.selectedIndex == 0,
                           flex: widget.selectedIndex == 0 ? 2 : 1,
                           onTap: () => widget.onTabSelected(0),
@@ -232,7 +226,7 @@ class _PremiumBottomNavBarState extends State<PremiumBottomNavBar>
                         _PremiumAiNavItem(onTap: widget.onAiPressed),
                         _PremiumNavItem(
                           icon: Icons.person_rounded,
-                          label: "حسابي",
+                          label: AppStrings.profileLabel,
                           active: widget.selectedIndex == 3,
                           flex: widget.selectedIndex == 3 ? 2 : 1,
                           onTap: () => widget.onTabSelected(3),
@@ -268,8 +262,9 @@ class _PremiumNavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isDark = colorScheme.brightness == Brightness.dark;
     final accent = colorScheme.secondary;
-    final inactive = colorScheme.onSurface.withAlpha(145);
+    final inactive = isDark ? AppColors.textDisabled : colorScheme.onSurface.withAlpha(145);
 
     return Expanded(
       flex: flex,
@@ -335,7 +330,7 @@ class _PremiumNavItem extends StatelessWidget {
                                             max: 13,
                                           ),
                                           fontWeight: FontWeight.w800,
-                                          shadows: [
+                                          shadows: isDark ? [] : [
                                             Shadow(
                                               color: accent.withAlpha(105),
                                               blurRadius: 14,
@@ -369,45 +364,41 @@ class _PremiumAiNavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isDark = colorScheme.brightness == Brightness.dark;
     final size = context.rs(48, min: 42, max: 54);
 
     return Expanded(
       child: Center(
         child: SizedBox.square(
           dimension: size,
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              splashColor: Colors.transparent,
-              highlightColor: Colors.transparent,
-              onTap: onTap,
-              child: Ink(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      colorScheme.secondary.withAlpha(238),
-                      Color.lerp(
-                        colorScheme.primary,
-                        colorScheme.secondary,
-                        0.34,
-                      )!,
-                      colorScheme.primary.withAlpha(238),
-                    ],
-                  ),
-                  border: Border.all(
-                    color: Colors.white.withAlpha(104),
-                    width: 0.8,
-                  ),
+          child: GestureDetector(
+            onTap: onTap,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: isDark ? AppGradients.fabGradient : LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    colorScheme.secondary.withAlpha(238),
+                    Color.lerp(
+                      colorScheme.primary,
+                      colorScheme.secondary,
+                      0.34,
+                    )!,
+                    colorScheme.primary.withAlpha(238),
+                  ],
                 ),
-                child: Icon(
-                  Icons.auto_awesome_rounded,
-                  color: Colors.white,
-                  size: context.rs(23, min: 20, max: 26),
+                boxShadow: isDark ? AppShadows.fabGlow : null,
+                border: Border.all(
+                  color: colorScheme.onSurface.withAlpha(104),
+                  width: 0.8,
                 ),
+              ),
+              child: Icon(
+                Icons.auto_awesome_rounded,
+                color: Colors.white,
+                size: context.rs(23, min: 20, max: 26),
               ),
             ),
           ),
@@ -438,12 +429,10 @@ class _NavChromePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final isDark = primary == AppColors.primaryBlue; // Heuristic for dark mode
     final radius = Radius.circular(size.height / 2);
     final rect = Offset.zero & size;
     final rrect = RRect.fromRectAndRadius(rect.deflate(0.5), radius);
-
-    // تم إزالة رسم الخلفية من هنا لأننا رسمناها في DecoratedBox الخارجي
-    // لزيادة الأداء ومنع تداخل الألوان وتغميق الشريط.
 
     final fromLayout = _NavSlotLayout.forActive(size.width, fromVisualIndex);
     final toLayout = _NavSlotLayout.forActive(size.width, toVisualIndex);
@@ -490,24 +479,39 @@ class _NavChromePainter extends CustomPainter {
     }
 
     final capsulePaint = Paint()
-      ..shader = LinearGradient(
+      ..shader = (isDark ? AppGradients.navSelected : LinearGradient(
         begin: Alignment.centerLeft,
         end: Alignment.centerRight,
-        colors: [
+        colors: isDark ? [
           Color.lerp(primary, Colors.black, 0.12)!.withAlpha(224),
-          Color.lerp(Color.lerp(primary, accent, 0.46), Colors.black, 0.15)!
-              .withAlpha(232),
+          Color.lerp(
+            Color.lerp(primary, accent, 0.46),
+            Colors.black,
+            0.15,
+          )!.withAlpha(232),
           Color.lerp(accent, Colors.black, 0.15)!.withAlpha(218),
+        ] : [
+          primary.withAlpha(225),
+          Color.lerp(primary, accent, 0.30)!.withAlpha(215),
+          accent.withAlpha(200),
         ],
-      ).createShader(capsuleRect)
+      )).createShader(capsuleRect)
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 0.2);
+    
+    if (isDark) {
+      final glowPaint = Paint()
+        ..color = primary.withAlpha(40)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12);
+      canvas.drawRRect(capsule, glowPaint);
+    }
+
     canvas.drawRRect(capsule, capsulePaint);
 
     final sheenPaint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [Colors.white.withAlpha(72), Colors.white.withAlpha(0)],
+        colors: [primary.withAlpha(72), primary.withAlpha(0)],
       ).createShader(capsuleRect);
     canvas.drawRRect(capsule.deflate(1.2), sheenPaint);
 
@@ -570,7 +574,7 @@ class _ThemeTutorialDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    
+
     return Center(
       child: Material(
         color: Colors.transparent,
@@ -580,7 +584,10 @@ class _ThemeTutorialDialog extends StatelessWidget {
           decoration: BoxDecoration(
             color: colorScheme.surface,
             borderRadius: BorderRadius.circular(28),
-            border: Border.all(color: colorScheme.primary.withAlpha(50), width: 1.5),
+            border: Border.all(
+              color: colorScheme.primary.withAlpha(50),
+              width: 1.5,
+            ),
             boxShadow: [
               BoxShadow(
                 color: colorScheme.primary.withAlpha(30),
@@ -606,7 +613,7 @@ class _ThemeTutorialDialog extends StatelessWidget {
               ),
               const SizedBox(height: 20),
               Text(
-                "تغيير مظهر التطبيق",
+                AppStrings.changeAppearance,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: colorScheme.onSurface,
@@ -642,11 +649,8 @@ class _ThemeTutorialDialog extends StatelessWidget {
                     ),
                   ),
                   child: const Text(
-                    "فهمت",
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                    ),
+                    AppStrings.understood,
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                   ),
                 ),
               ),
@@ -666,7 +670,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final ScheduleRepositoryImpl _scheduleRepository = ScheduleRepositoryImpl();
   final ProfileApi _profileApi = ProfileApi(ApiClient.dio);
   final ValueNotifier<_HomeScheduleViewState> _scheduleState = ValueNotifier(
-    const _HomeScheduleViewState(loading: false),
+    const _HomeScheduleViewState(loading: true),
   );
   final ValueNotifier<int> _activePage = ValueNotifier(0);
   bool _loading = true;
@@ -676,6 +680,7 @@ class _HomeScreenState extends State<HomeScreen> {
   int _unreadCount = 0;
   List<String> _availableGroups = const ["A"];
   String _selectedGroup = "A";
+  int _studyYear = 1;
   final FocusBlockerService _blocker = FocusBlockerService.instance;
   StreamSubscription<String>? _blockedAppSub;
   bool _showingInterruption = false;
@@ -738,18 +743,23 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final groups = await StudyApi.getScheduleGroups(token);
       final normalized = _normalizeGroupsFromApi(groups);
-      final previousGroup = _selectedGroup;
-      final nextGroup = normalized.contains(previousGroup)
-          ? previousGroup
-          : normalized.first;
+      final currentGroup = _selectedGroup;
+      final groupStillValid = normalized.contains(currentGroup);
       if (!mounted) return false;
       setState(() {
         _availableGroups = normalized;
-        _selectedGroup = nextGroup;
+        // 🛡️ Don't overwrite _selectedGroup unless the user's current
+        // group is no longer available — avoids a race between the API
+        // response and a group switch the user made while waiting.
+        if (!groupStillValid) {
+          _selectedGroup = normalized.first;
+        }
       });
       await TokenStorage.saveScheduleGroups(scope: scope, groups: normalized);
-      await TokenStorage.saveScheduleGroup(scope: scope, group: nextGroup);
-      return nextGroup != previousGroup;
+      if (!groupStillValid) {
+        await TokenStorage.saveScheduleGroup(scope: scope, group: normalized.first);
+      }
+      return !groupStillValid;
     } catch (_) {
       return false;
     }
@@ -777,7 +787,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!themeController.tutorialShown) {
       await Future.delayed(const Duration(milliseconds: 800));
       if (!mounted) return;
-      
+
       showDialog(
         context: context,
         barrierDismissible: false,
@@ -798,11 +808,18 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _loadHomeData() async {
+    // 🆕 Load study year from storage
+    final savedYear = await TokenStorage.getStudyYear();
+    if (savedYear != null) {
+      _studyYear = savedYear;
+    }
+
+    if (!mounted) return;
     setState(() {
       _loading = true;
     });
 
-    final token = await TokenStorage.getToken();
+    final token = await _resolveBackendToken();
     if (token == null || token.isEmpty) {
       if (!mounted) return;
       setState(() {
@@ -811,7 +828,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _updateScheduleState(
         cards: const [],
         loading: false,
-        error: "Session expired, please login again.",
+        error: null,
       );
       return;
     }
@@ -833,7 +850,7 @@ class _HomeScreenState extends State<HomeScreen> {
       scheduleCards = cachedState.cards;
       hasCachedSnapshot = cachedState.hasCache;
     } catch (_) {
-      localError ??= "Failed to read cached schedule.";
+      localError ??= AppStrings.cacheReadError;
     }
 
     if (!mounted) return;
@@ -868,6 +885,7 @@ class _HomeScreenState extends State<HomeScreen> {
           group: _selectedGroup,
         );
         if (secondCachedState.hasCache) {
+          if (!mounted) return;
           scheduleCards = secondCachedState.cards;
           hasCachedSnapshot = true;
           _updateScheduleState(
@@ -879,6 +897,7 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     } catch (_) {}
 
+    if (!mounted) return;
     unread = context.read<NotificationsController>().unreadCount;
     unawaited(context.read<NotificationsController>().ensureLoaded());
 
@@ -898,25 +917,86 @@ class _HomeScreenState extends State<HomeScreen> {
       TokenStorage.saveScheduleGroup(scope: scope, group: _selectedGroup),
     );
     unawaited(
-      _refreshEnabledGroupsFromApi(token: token, scope: scope).then((changed) {
-        if (changed) {
-          unawaited(_loadScheduleForGroupDay());
+      _refreshEnabledGroupsFromApi(token: token, scope: scope).then((changed) async {
+        if (!hasCachedSnapshot) {
+          if (changed) {
+            await _loadScheduleForGroupDay(showErrorIfEmpty: false);
+          } else {
+            const forceRefresh = false;
+            try {
+              final syncResult = await _scheduleRepository.syncHomeSnapshotIfNeeded(
+                token: token,
+                scope: _scheduleScope,
+                studyYear: _studyYear,
+                group: _selectedGroup,
+                forceRefresh: forceRefresh,
+              );
+              if (!mounted) return;
+              final syncCards = syncResult.snapshot.cards;
+              if (syncCards.isNotEmpty) {
+                _updateScheduleState(cards: syncCards, loading: false, error: null);
+              } else {
+                await _loadScheduleForGroupDay(showErrorIfEmpty: false);
+              }
+            } catch (_) {
+              if (!mounted) return;
+              _updateScheduleState(loading: false);
+              await _loadScheduleForGroupDay(showErrorIfEmpty: false);
+            }
+          }
+        } else {
+          if (changed) {
+            unawaited(_loadScheduleForGroupDay(showErrorIfEmpty: false));
+          } else {
+            unawaited(
+              _syncScheduleCardInBackground(
+                token: token,
+                scope: scope,
+                group: _selectedGroup,
+                showErrorIfEmpty: false,
+              ),
+            );
+          }
         }
+      }).catchError((_) {
+        if (!mounted) return;
+        _updateScheduleState(loading: false);
+        _loadScheduleForGroupDay(showErrorIfEmpty: false);
       }),
-    );
-
-    unawaited(
-      _syncScheduleCardInBackground(
-        token: token,
-        scope: scope,
-        group: _selectedGroup,
-        showErrorIfEmpty: scheduleCards.isEmpty,
-      ),
     );
   }
 
-  Future<void> _loadScheduleForGroupDay() async {
-    final token = _token ?? await TokenStorage.getToken();
+  Future<String?> _resolveBackendToken({bool forceRefresh = false}) async {
+    final storedToken = forceRefresh ? null : await TokenStorage.getToken();
+    if (storedToken != null && storedToken.isNotEmpty) {
+      return storedToken;
+    }
+
+    final firebaseUser = FirebaseAuth.instance.currentUser;
+    if (firebaseUser == null) return null;
+
+    try {
+      final firebaseIdToken = await firebaseUser.getIdToken(forceRefresh);
+      if (firebaseIdToken == null || firebaseIdToken.isEmpty) return null;
+
+      final result = await AuthApi.checkGoogleUser(idToken: firebaseIdToken);
+      final backendToken = (result["access_token"] ?? "").toString();
+      if (backendToken.isEmpty) return null;
+
+      await TokenStorage.saveToken(backendToken);
+      final user = result["user"];
+      if (user is Map && user["university_id"] != null) {
+        await TokenStorage.saveUniversityId(user["university_id"].toString());
+      }
+      return backendToken;
+    } catch (e) {
+      debugPrint("Backend token refresh failed: $e");
+      return null;
+    }
+  }
+
+  Future<void> _loadScheduleForGroupDay({bool showErrorIfEmpty = true}) async {
+    final token = _token ?? await _resolveBackendToken();
     if (token == null || token.isEmpty) return;
 
     final scope = _scheduleScope.isEmpty ? "guest" : _scheduleScope;
@@ -949,7 +1029,7 @@ class _HomeScreenState extends State<HomeScreen> {
         token: token,
         scope: scope,
         group: _selectedGroup,
-        showErrorIfEmpty: !hasCachedSnapshot || _scheduleItems.isEmpty,
+        showErrorIfEmpty: showErrorIfEmpty && !hasCachedSnapshot,
       ),
     );
   }
@@ -997,19 +1077,50 @@ class _HomeScreenState extends State<HomeScreen> {
     required String group,
   }) async {
     final day = _todayDayKey();
-    final cached = await _scheduleRepository.getCachedSchedule(
+    var cached = await _scheduleRepository.getCachedSchedule(
       scope: scope,
+      studyYear: _studyYear,
       day: day,
       group: group,
     );
-    final cards =
-        (cached?.items ?? const [])
-            .map((e) => e.toJson())
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .toList()
-          ..sort(_scheduleSortComparator);
-    return _CachedScheduleState(cards: cards, hasCache: cached != null);
+
+    List<Map<String, dynamic>> cards = [];
+    bool hasCache = cached != null;
+
+    if (cached != null) {
+      cards =
+          cached.items
+              .map((e) => e.toJson())
+              .whereType<Map<String, dynamic>>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+    } else {
+      final fullCached = await _scheduleRepository.getCachedFullSchedule(
+        scope: scope,
+        studyYear: _studyYear,
+        group: group,
+      );
+      if (fullCached != null) {
+        hasCache = true;
+        cards =
+            fullCached.items
+                .map((e) => e.toJson())
+                .whereType<Map<String, dynamic>>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .where((item) {
+                  final itemDay =
+                      (item["_cache_day_key"] ?? item["day"] ?? "")
+                          .toString()
+                          .trim()
+                          .toLowerCase();
+                  return itemDay == day;
+                })
+                .toList();
+      }
+    }
+
+    cards.sort(_scheduleSortComparator);
+    return _CachedScheduleState(cards: cards, hasCache: hasCache);
   }
 
   Future<void> _syncScheduleCardInBackground({
@@ -1017,22 +1128,59 @@ class _HomeScreenState extends State<HomeScreen> {
     required String scope,
     required String group,
     required bool showErrorIfEmpty,
+    bool forceRefresh = false,
   }) async {
     try {
-      final result = await _scheduleRepository.syncSchedule(
+      var result = await _scheduleRepository.syncSchedule(
         token: token,
         scope: scope,
+        studyYear: _studyYear,
         day: _todayDayKey(),
         group: group,
       );
       if (!mounted) return;
-      final nextCards =
-          result.items
-              .map((e) => e.toJson())
-              .whereType<Map>()
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList()
-            ..sort(_scheduleSortComparator);
+      _applySyncedScheduleResult(result);
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (status == 401 || status == 403) {
+        final refreshedToken = await _resolveBackendToken(forceRefresh: true);
+        if (!mounted) return;
+        if (refreshedToken != null && refreshedToken.isNotEmpty) {
+          try {
+            final result = await _scheduleRepository.syncSchedule(
+              token: refreshedToken,
+              scope: scope,
+              studyYear: _studyYear,
+              day: _todayDayKey(),
+              group: group,
+            );
+            if (!mounted) return;
+            setState(() => _token = refreshedToken);
+            _applySyncedScheduleResult(result);
+            return;
+          } catch (retryError) {
+            debugPrint("Home schedule retry failed: $retryError");
+          }
+        }
+      }
+      if (!mounted) return;
+      _handleScheduleSyncFailure(showErrorIfEmpty: showErrorIfEmpty);
+    } catch (e) {
+      debugPrint("Home schedule sync failed: $e");
+      if (!mounted) return;
+      _handleScheduleSyncFailure(showErrorIfEmpty: showErrorIfEmpty);
+    }
+  }
+
+  void _applySyncedScheduleResult(dynamic result) {
+      // ⚡ Build the typed list explicitly — Dart 3 loses type inference
+      // when chaining .map() → .toList() on a `dynamic` receiver,
+      // causing "List<dynamic> is not a subtype of List<Map<String, dynamic>>".
+      final nextCards = <Map<String, dynamic>>[];
+      for (final e in (result.items as List)) {
+        nextCards.add(Map<String, dynamic>.from(e.toJson()));
+      }
+      nextCards.sort(_scheduleSortComparator);
       if (nextCards.isNotEmpty) {
         if (_pageController.hasClients) _pageController.jumpToPage(0);
         if (_activePage.value != 0) {
@@ -1040,16 +1188,29 @@ class _HomeScreenState extends State<HomeScreen> {
         }
       }
       _updateScheduleState(cards: nextCards, loading: false, error: null);
-    } catch (_) {
-      if (!mounted) return;
-      _updateScheduleState(
-        loading: false,
-        error: showErrorIfEmpty && _scheduleItems.isEmpty
-            ? "فشل تحميل الجدول"
-            : null,
-        keepError: !(showErrorIfEmpty && _scheduleItems.isEmpty),
-      );
-    }
+  }
+
+  void _handleScheduleSyncFailure({required bool showErrorIfEmpty}) {
+    final shouldShow = showErrorIfEmpty && _scheduleItems.isEmpty;
+    _updateScheduleState(
+      loading: false,
+      error: shouldShow ? AppStrings.scheduleSyncError : null,
+      keepError: !shouldShow,
+    );
+  }
+
+  Future<T?> _pushDeferredPage<T>({
+    required Future<void> Function() loadLibrary,
+    required Widget Function() builder,
+  }) {
+    return Navigator.of(context).push<T>(
+      MaterialPageRoute(
+        builder: (_) => _DeferredPage(
+          loadLibrary: loadLibrary,
+          builder: builder,
+        ),
+      ),
+    );
   }
 
   void _openProfile() {
@@ -1061,22 +1222,25 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _openSchedule() {
     HapticFeedback.lightImpact();
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const ScheduleScreen()),
+    _pushDeferredPage(
+      loadLibrary: schedule.loadLibrary,
+      builder: () => schedule.ScheduleScreen(),
     ).then((_) {
       if (mounted) {
-        // ننتظر قليلاً حتى ينتهي أنميشن الرجوع قبل البدء في التحميل الثقيل
-        Future.delayed(const Duration(milliseconds: 300), () => _loadHomeData());
+        Future.delayed(
+          const Duration(milliseconds: 300),
+          () => _loadHomeData(),
+        );
       }
     });
   }
 
   void _openNotifications() {
     HapticFeedback.lightImpact();
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute(builder: (_) => const NotificationsScreen()));
+    _pushDeferredPage(
+      loadLibrary: notifications.loadLibrary,
+      builder: () => notifications.NotificationsScreen(),
+    );
   }
 
   void _startFocusMode() {
@@ -1171,32 +1335,42 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _logout() async {
+    ForumApi.clearSubsCache();
+    await context.read<NotesController>().clearAll().catchError((_) {});
+    await context.read<NotificationsController>().clearAll().catchError((_) {});
+    await context.read<ProfileController>().clearAll().catchError((_) {});
+
     try {
-      ForumApi.clearSubsCache();
-      await context.read<NotesController>().clearAll().catchError((_) {});
-      await context.read<NotificationsController>().clearAll().catchError((_) {});
-      await context.read<ProfileController>().clearAll().catchError((_) {});
-      await FirebaseAuth.instance.signOut().catchError((_) {});
-      await GoogleSignIn.instance.signOut().catchError((_) {});
-      await TokenStorage.clear();
-    } catch (e) {
-      debugPrint("LOGOUT ERROR: $e");
-    } finally {
-      if (!mounted) return;
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(builder: (_) => const LoginScreen()),
-        (_) => false,
-      );
+      await FirebaseAuth.instance.signOut();
+    } catch (_) {}
+
+    if (!kIsWeb) {
+      try {
+        await GoogleSignIn.instance.signOut();
+      } catch (_) {}
     }
+
+    try {
+      await TokenStorage.clear();
+    } catch (_) {}
+
+    if (!mounted) return;
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (_) => false,
+    );
   }
 
   String get _firstName {
     final raw =
-        (_me?["full_name"] ?? _me?["name"] ?? _me?["username"] ?? "الطالب")
+        (_me?["full_name"] ??
+            _me?["name"] ??
+            _me?["username"] ??
+            AppStrings.defaultStudentName)
             .toString()
             .trim();
-    if (raw.isEmpty) return "الطالب";
+    if (raw.isEmpty) return AppStrings.defaultStudentName;
     return raw.split(RegExp(r"\s+")).first;
   }
 
@@ -1219,8 +1393,14 @@ class _HomeScreenState extends State<HomeScreen> {
               index: _bottomIndex,
               children: [
                 _buildHomeTab(),
-                const NotificationsScreen(),
-                const ScheduleScreen(),
+                _DeferredPage(
+                  loadLibrary: notifications.loadLibrary,
+                  builder: () => notifications.NotificationsScreen(),
+                ),
+                _DeferredPage(
+                  loadLibrary: schedule.loadLibrary,
+                  builder: () => schedule.ScheduleScreen(),
+                ),
                 _buildProfileTab(),
               ],
             ),
@@ -1232,12 +1412,20 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildHomeTab() {
-    final sectionSpacing = context.rs(14, min: 8, max: 18);
-    final itemSpacing = context.rs(8, min: 6, max: 10);
-    final dotSpacing = context.rs(6, min: 3, max: 8);
-    final horizontalPadding = context.rs(14, min: 10, max: 18);
+    final colorScheme = Theme.of(context).colorScheme;
+    final sectionSpacing = kIsWeb
+        ? context.rs(10, min: 6, max: 12)
+        : context.rs(14, min: 8, max: 18);
+    final itemSpacing = kIsWeb
+        ? context.rs(6, min: 4, max: 8)
+        : context.rs(8, min: 6, max: 10);
+    final dotSpacing = kIsWeb
+        ? context.rs(4, min: 2, max: 6)
+        : context.rs(6, min: 3, max: 8);
     final contentPadding = EdgeInsets.only(
-      top: context.rs(10, min: 8, max: 14),
+      top: kIsWeb
+          ? context.rs(6, min: 4, max: 8)
+          : context.rs(10, min: 8, max: 14),
       bottom: _bottomBarInset(context),
     );
 
@@ -1258,106 +1446,113 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   padding: contentPadding,
                   children: [
-                    Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 430),
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: horizontalPadding,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              _buildHeader(),
-                              ValueListenableBuilder<_HomeScheduleViewState>(
-                                valueListenable: _scheduleState,
-                                builder: (context, scheduleState, _) {
-                                  return Column(
-                                    children: [
-                                      if (scheduleState.error != null) ...[
-                                        _buildInfoBanner(scheduleState.error!),
-                                        SizedBox(height: itemSpacing),
-                                      ],
-                                      _buildSectionHeader(),
-                                      SizedBox(height: itemSpacing),
-                                      SizedBox(
-                                        height: _homeCardHeight(context),
-                                        child: _buildScheduleSection(
-                                          scheduleState,
-                                        ),
-                                      ),
-                                      SizedBox(height: dotSpacing),
-                                      SizedBox(
-                                        height: context.rs(6, min: 3, max: 7),
-                                        child: _SchedulePageDots(
-                                          activePage: _activePage,
-                                          count: scheduleState.cards.length,
-                                        ),
-                                      ),
-                                    ],
-                                  );
-                                },
-                              ),
-                              SizedBox(height: sectionSpacing),
-                              Padding(
-                                padding: EdgeInsets.all(context.rs(8)),
-                                child: Text(
-                                  "الخدمات السريعة",
-                                  style: TextStyle(
-                                    color: Theme.of(context).colorScheme.onSurface,
-                                    fontSize: context.sp(18, min: 15, max: 20),
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
-                              SizedBox(height: itemSpacing),
-                              _ActionCard(
-                                title: "المواد الدراسية",
-                                subtitle: "تصفح الملفات والملخصات",
-                                icon: Icons.auto_stories_rounded,
-                                iconColor: const Color(0xFF3A82FF), // Electric Blue
-                                onTap: () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => const YearsScreen(),
-                                  ),
-                                ),
-                              ),
-                              SizedBox(height: itemSpacing),
-                              _ActionCard(
-                                title: "مجتمع الطلاب",
-                                subtitle: "ناقش وتواصل مع زملائك",
-                                icon: Icons.forum_rounded,
-                                iconColor: const Color(0xFF8B5CF6), // Vibrant Violet
-                                onTap: () {
-                                  unawaited(
-                                    context
-                                        .read<ForumSubsController>()
-                                        .ensureLoaded(),
-                                  );
-                                  Navigator.of(context).push(
-                                    MaterialPageRoute(
-                                      builder: (_) => const ForumSubsScreen(),
+                    Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: AppResponsive.horizontalPagePadding(context),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _buildHeader(),
+                          ValueListenableBuilder<_HomeScheduleViewState>(
+                            valueListenable: _scheduleState,
+                            builder: (context, scheduleState, _) {
+                              return Column(
+                                children: [
+                                  if (scheduleState.error != null) ...[
+                                    _buildInfoBanner(scheduleState.error!),
+                                    SizedBox(height: itemSpacing),
+                                  ],
+                                  _buildSectionHeader(),
+                                  SizedBox(height: itemSpacing + context.rs(6)),
+                                  SizedBox(
+                                    height: _homeCardHeight(context),
+                                    child: _buildScheduleSection(
+                                      scheduleState,
                                     ),
-                                  );
-                                },
-                              ),
-                              SizedBox(height: itemSpacing),
-                              _ActionCard(
-                                title: "حاسبة المعدل",
-                                subtitle: "احسب معدلك التراكمي بسهولة",
-                                icon: Icons.calculate_rounded,
-                                iconColor: const Color(0xFF10B981), // Vibrant Emerald
-                                onTap: () => Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) => const GpaCalculatorScreen(),
                                   ),
+                                  SizedBox(height: dotSpacing),
+                                  SizedBox(
+                                    height: context.rs(6, min: 3, max: 7),
+                                    child: _SchedulePageDots(
+                                      activePage: _activePage,
+                                      count: scheduleState.cards.length,
+                                    ),
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                          SizedBox(height: sectionSpacing),
+                          Padding(
+                            padding: EdgeInsets.all(context.rs(8)),
+                            child: Text(
+                              AppStrings.quickServices,
+                              style: TextStyle(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurface,
+                                fontSize: context.sp(18, min: 15, max: 20),
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          SizedBox(height: itemSpacing),
+                          _ActionCard(
+                            title: AppStrings.studyMaterials,
+                            subtitle: AppStrings.browseFilesHint,
+                            icon: Icons.menu_book_outlined,
+                            iconColor: Theme.of(context).colorScheme.tertiary,
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => _DeferredPage(
+                                  loadLibrary: years.loadLibrary,
+                                  builder: () => years.YearsScreen(),
                                 ),
                               ),
-                              SizedBox(height: itemSpacing),
-                            ],
+                            ),
                           ),
-                        ),
+                          SizedBox(height: itemSpacing),
+                          _ActionCard(
+                            title: AppStrings.studentCommunity,
+                            subtitle: AppStrings.studentCommunityHint,
+                            icon: Icons.groups_outlined,
+                            iconColor: colorScheme.secondary,
+                            onTap: () {
+                              unawaited(
+                                context
+                                    .read<ForumSubsController>()
+                                    .ensureLoaded(),
+                              );
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => _DeferredPage(
+                                    loadLibrary: forum_subs.loadLibrary,
+                                    builder: () =>
+                                        forum_subs.ForumSubsScreen(),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                          SizedBox(height: itemSpacing),
+                          _ActionCard(
+                            title: AppStrings.gpaCalculator,
+                            subtitle: AppStrings.gpaCalculatorHint,
+                            icon: Icons.leaderboard_outlined,
+                            iconColor: colorScheme.primary,
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => _DeferredPage(
+                                  loadLibrary: gpa.loadLibrary,
+                                  builder: () => gpa.GpaCalculatorScreen(),
+                                ),
+                              ),
+                            ),
+                          ),
+                          SizedBox(height: itemSpacing),
+                        ],
                       ),
                     ),
                   ],
@@ -1385,8 +1580,11 @@ class _HomeScreenState extends State<HomeScreen> {
     final screenWidth = MediaQuery.sizeOf(context).width;
     final horizontalInset = context.rs(14, min: 10, max: 18);
     final widthFactor = _isCompactHomeWidth(context) ? 1.0 : 0.97;
+    
+    // في الويب، نجعل شريط التنقل أعرض قليلاً ليتناسب مع الشاشات الكبيرة
+    final maxDockWidth = kIsWeb ? 480.0 : 418.0;
     final dockWidth = ((screenWidth - (horizontalInset * 2)) * widthFactor)
-        .clamp(286.0, 418.0)
+        .clamp(286.0, maxDockWidth)
         .toDouble();
     final bottomPad = _dockBottomPadding(context);
 
@@ -1407,8 +1605,9 @@ class _HomeScreenState extends State<HomeScreen> {
             },
             onAiPressed: () {
               HapticFeedback.lightImpact();
-              Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const AssistantChatScreen()),
+              _pushDeferredPage(
+                loadLibrary: assistant.loadLibrary,
+                builder: () => assistant.AssistantChatScreen(),
               );
             },
           ),
@@ -1418,7 +1617,13 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   double _dockBottomPadding(BuildContext context) {
-    return context.rs(14, min: 10, max: 20);
+    final basePadding = context.rs(14, min: 10, max: 20);
+    if (!_isWebHomeLayout(context)) return basePadding;
+
+    final size = MediaQuery.sizeOf(context);
+    final aspectRatio = size.height / size.width;
+    final extraLift = ((aspectRatio - 1.95) * 92).clamp(0.0, 52.0);
+    return basePadding + extraLift;
   }
 
   Widget _buildProfileTab() {
@@ -1429,17 +1634,27 @@ class _HomeScreenState extends State<HomeScreen> {
           const AuroraBackground(),
           Center(
             child: _loading
-                ? CircularProgressIndicator(color: Theme.of(context).colorScheme.primary)
+                ? CircularProgressIndicator(
+                    color: Theme.of(context).colorScheme.primary,
+                  )
                 : Text(
-                    "تعذر تحميل الملف الشخصي",
-                    style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
+                    AppStrings.profileLoadError,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurface,
+                    ),
                   ),
           ),
         ],
       );
     }
 
-    return ProfileScreen(api: _profileApi, token: token);
+    return _DeferredPage(
+      loadLibrary: profile_screen.loadLibrary,
+      builder: () => profile_screen.ProfileScreen(
+        api: _profileApi,
+        token: token,
+      ),
+    );
   }
 
   Widget _buildHeader() {
@@ -1454,7 +1669,7 @@ class _HomeScreenState extends State<HomeScreen> {
           SizedBox(width: context.rs(10, min: 6, max: 12)),
           Expanded(
             child: Text(
-              "أهلاً بك $_firstName",
+              "${AppStrings.welcomeBack} $_firstName",
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -1473,32 +1688,56 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  void _showAppearanceSheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const AppearanceSheet(),
+    );
+  }
+
   Widget _buildThemeToggleButton(double size) {
     final themeController = context.watch<ThemeController>();
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.mediumImpact();
-        themeController.toggleTheme();
-      },
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: Theme.of(context).colorScheme.surface,
-          border: Border.all(color: Theme.of(context).colorScheme.onSurface.withAlpha(26)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withAlpha(themeController.isDarkMode ? 40 : 15),
-              blurRadius: 8,
-              offset: const Offset(0, 4),
+    final colorScheme = Theme.of(context).colorScheme;
+    final isDark = themeController.isDarkMode;
+
+    return Tooltip(
+      message: 'المظهر',
+      child: Material(
+        color: Colors.transparent,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: () {
+            HapticFeedback.mediumImpact();
+            _showAppearanceSheet();
+          },
+          child: Ink(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: isDark ? AppColors.componentNavy : colorScheme.surface,
+              border: Border.all(
+                color: colorScheme.onSurface.withAlpha(26),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withAlpha(
+                    isDark ? 40 : 15,
+                  ),
+                  blurRadius: 8,
+                  offset: const Offset(0, 4),
+                ),
+              ],
             ),
-          ],
-        ),
-        child: Icon(
-          themeController.isDarkMode ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
-          size: context.rs(20, min: 17, max: 22),
-          color: Theme.of(context).colorScheme.onSurface.withAlpha(180),
+            child: Icon(
+              Icons.palette_outlined,
+              size: context.rs(20, min: 17, max: 22),
+              color: isDark ? colorScheme.onSurface.withAlpha(200) : colorScheme.primary,
+            ),
+          ),
         ),
       ),
     );
@@ -1529,7 +1768,7 @@ class _HomeScreenState extends State<HomeScreen> {
               width: onlineDotSize,
               height: onlineDotSize,
               decoration: BoxDecoration(
-                color: const Color(0xFF2BDC77),
+                color: AppColors.success,
                 shape: BoxShape.circle,
                 border: Border.all(
                   color: colorScheme.surface,
@@ -1545,6 +1784,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildHeaderNotificationsButton(double size) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isDark = colorScheme.brightness == Brightness.dark;
+
     return GestureDetector(
       onTap: _openNotifications,
       child: Stack(
@@ -1555,11 +1796,15 @@ class _HomeScreenState extends State<HomeScreen> {
             height: size,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: colorScheme.surface,
-              border: Border.all(color: colorScheme.onSurface.withAlpha(26)),
+              color: isDark ? AppColors.componentNavy : colorScheme.surface,
+              border: Border.all(
+                color: colorScheme.onSurface.withAlpha(26),
+              ),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withAlpha(colorScheme.brightness == Brightness.dark ? 40 : 15),
+                  color: Colors.black.withAlpha(
+                    isDark ? 40 : 15,
+                  ),
                   blurRadius: 8,
                   offset: const Offset(0, 4),
                 ),
@@ -1568,7 +1813,7 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Icon(
               Icons.notifications_rounded,
               size: context.rs(20, min: 17, max: 22),
-              color: colorScheme.onSurface.withAlpha(180),
+              color: isDark ? colorScheme.onSurface.withAlpha(200) : colorScheme.primary,
             ),
           ),
           SizedBox(width: context.rs(5), height: context.rs(5)),
@@ -1581,7 +1826,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 width: context.rs(8, min: 6, max: 9),
                 height: context.rs(8, min: 6, max: 9),
                 decoration: const BoxDecoration(
-                  color: Color(0xFFFF4D6D),
+                  color: AppColors.danger,
                   shape: BoxShape.circle,
                 ),
               ),
@@ -1592,12 +1837,13 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildSectionHeader() {
+    final colorScheme = Theme.of(context).colorScheme;
     return Row(
       children: [
         TextButton(
           onPressed: _openSchedule,
           style: TextButton.styleFrom(
-            foregroundColor: const Color(0xFF3892FF),
+            foregroundColor: colorScheme.primary,
             padding: EdgeInsets.symmetric(
               horizontal: context.rs(2, min: 0, max: 4),
               vertical: context.rs(4, min: 2, max: 6),
@@ -1608,7 +1854,7 @@ class _HomeScreenState extends State<HomeScreen> {
               Icon(Icons.arrow_back, size: context.rs(16, min: 14, max: 18)),
               SizedBox(width: context.rs(6, min: 4, max: 8)),
               Text(
-                "عرض الجدول",
+                AppStrings.viewSchedule,
                 style: TextStyle(
                   fontSize: context.sp(16, min: 14, max: 17),
                   fontWeight: FontWeight.w600,
@@ -1625,6 +1871,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildGroupSelector() {
     final label = _groupLabel(_selectedGroup);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return PopupMenuButton<String>(
       onSelected: (value) {
         final nextGroup = _normalizeGroup(value);
@@ -1637,8 +1885,10 @@ class _HomeScreenState extends State<HomeScreen> {
             (group) => PopupMenuItem(
               value: group,
               child: Text(
-                "GROUP $group",
-                style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
+                "${AppStrings.groupPrefix} $group",
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
               ),
             ),
           )
@@ -1656,11 +1906,13 @@ class _HomeScreenState extends State<HomeScreen> {
             vertical: context.rs(5, min: 3, max: 7),
           ),
           decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surface,
+            color: isDark ? AppColors.componentNavy : Theme.of(context).colorScheme.surface,
             borderRadius: BorderRadius.circular(
               context.rs(14, min: 10, max: 16),
             ),
-            border: Border.all(color: Theme.of(context).colorScheme.onSurface.withAlpha(18)),
+            border: Border.all(
+              color: Theme.of(context).colorScheme.onSurface.withAlpha(18),
+            ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -1697,6 +1949,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildScheduleSection(_HomeScheduleViewState scheduleState) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final isDark = colorScheme.brightness == Brightness.dark;
     if (scheduleState.loading) {
       return PageView(
         controller: _pageController,
@@ -1709,16 +1963,18 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             child: Container(
               decoration: _scheduleBox().copyWith(
-                boxShadow: [
+                boxShadow: isDark ? AppShadows.cardShadow : [
                   BoxShadow(
-                    color: const Color(0xFF315EED).withAlpha(30),
+                    color: colorScheme.primary.withAlpha(20),
                     blurRadius: context.rs(24),
                     offset: Offset(0, context.rs(12)),
                   ),
                 ],
               ),
               child: Center(
-                child: CircularProgressIndicator(color: Theme.of(context).colorScheme.primary),
+                child: CircularProgressIndicator(
+                  color: Theme.of(context).colorScheme.primary,
+                ),
               ),
             ),
           ),
@@ -1743,23 +1999,27 @@ class _HomeScreenState extends State<HomeScreen> {
                 children: [
                   Icon(
                     Icons.calendar_view_month,
-                    color: Colors.white.withAlpha(180),
+                    color: colorScheme.primary.withAlpha(
+                      colorScheme.brightness == Brightness.dark ? 210 : 190,
+                    ),
                     size: context.rs(40, min: 32, max: 44),
                   ),
                   SizedBox(height: context.rs(12, min: 8, max: 14)),
                   Text(
-                    "لا يوجد محاضرات الان",
+                    AppStrings.noLecturesToday,
                     style: TextStyle(
-                      color: Colors.white,
+                      color: colorScheme.onSurface,
                       fontSize: context.sp(17, min: 14, max: 19),
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                   SizedBox(height: context.rs(8, min: 6, max: 10)),
                   Text(
-                    "استمتع بوقتك",
+                    AppStrings.enjoyYourTime,
                     style: TextStyle(
-                      color: Colors.white.withAlpha(155),
+                      color: colorScheme.onSurface.withAlpha(
+                        colorScheme.brightness == Brightness.dark ? 170 : 150,
+                      ),
                       fontSize: context.sp(15, min: 13, max: 16),
                     ),
                   ),
@@ -1774,7 +2034,8 @@ class _HomeScreenState extends State<HomeScreen> {
       behavior: ScrollConfiguration.of(context).copyWith(overscroll: false),
       child: PageView.builder(
         controller: _pageController,
-        physics: const ClampingScrollPhysics(), // منع التمطيط والحفاظ على الأبعاد عند الأطراف
+        physics:
+            const ClampingScrollPhysics(), // منع التمطيط والحفاظ على الأبعاد عند الأطراف
         clipBehavior: Clip.none,
         itemCount: scheduleState.cards.length,
         onPageChanged: _setActivePage,
@@ -1815,15 +2076,17 @@ class _HomeScreenState extends State<HomeScreen> {
         vertical: context.rs(10, min: 8, max: 12),
       ),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFB44A).withAlpha(isDark ? 24 : 40),
+        color: colorScheme.tertiary.withAlpha(isDark ? 20 : 35),
         borderRadius: BorderRadius.circular(context.rs(14, min: 10, max: 16)),
-        border: Border.all(color: const Color(0xFFFFB44A).withAlpha(isDark ? 90 : 120)),
+        border: Border.all(
+          color: colorScheme.tertiary.withAlpha(isDark ? 70 : 100),
+        ),
       ),
       child: Row(
         children: [
           Icon(
             Icons.info_outline_rounded,
-            color: isDark ? const Color(0xFFFFD18A) : const Color(0xFFB45309),
+            color: colorScheme.tertiary,
             size: context.rs(19, min: 16, max: 21),
           ),
           SizedBox(width: context.rs(8, min: 6, max: 10)),
@@ -1831,7 +2094,7 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Text(
               message,
               style: TextStyle(
-                color: isDark ? const Color(0xFFFFD18A) : const Color(0xFFB45309),
+                color: colorScheme.tertiary,
                 fontSize: context.sp(14, min: 12, max: 15),
                 fontWeight: FontWeight.w600,
               ),
@@ -1844,9 +2107,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   BoxDecoration _scheduleBox() {
     final colorScheme = Theme.of(context).colorScheme;
+    final isDark = colorScheme.brightness == Brightness.dark;
     return BoxDecoration(
-      borderRadius: BorderRadius.circular(context.rs(36, min: 28, max: 40)),
-      gradient: LinearGradient(
+      borderRadius: BorderRadius.circular(context.rs(AppRadius.card, min: 28, max: 40)),
+      gradient: isDark ? AppGradients.cardGradient : LinearGradient(
         begin: Alignment.topRight,
         end: Alignment.bottomLeft,
         colors: [
@@ -1854,7 +2118,62 @@ class _HomeScreenState extends State<HomeScreen> {
           Color.lerp(colorScheme.surface, colorScheme.primary, 0.05)!,
         ],
       ),
-      border: Border.all(color: colorScheme.onSurface.withAlpha(20)),
+      border: Border.all(color: isDark ? AppColors.border : colorScheme.onSurface.withAlpha(20)),
+    );
+  }
+}
+
+class _DeferredPage extends StatefulWidget {
+  const _DeferredPage({
+    required this.loadLibrary,
+    required this.builder,
+  });
+
+  final Future<void> Function() loadLibrary;
+  final Widget Function() builder;
+
+  @override
+  State<_DeferredPage> createState() => _DeferredPageState();
+}
+
+class _DeferredPageState extends State<_DeferredPage> {
+  late Future<void> _loadFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadFuture = widget.loadLibrary();
+  }
+
+  @override
+  void didUpdateWidget(covariant _DeferredPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.loadLibrary != widget.loadLibrary) {
+      _loadFuture = widget.loadLibrary();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<void>(
+      future: _loadFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.done &&
+            snapshot.error == null) {
+          return widget.builder();
+        }
+
+        return Stack(
+          children: [
+            const AuroraBackground(),
+            Center(
+              child: CircularProgressIndicator(
+                color: Theme.of(context).colorScheme.primary,
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -1863,7 +2182,22 @@ bool _isCompactHomeWidth(BuildContext context) {
   return MediaQuery.sizeOf(context).width <= 360;
 }
 
+bool _isWebHomeLayout(BuildContext context) {
+  return kIsWeb && MediaQuery.sizeOf(context).width <= AppResponsive.maxWebPhoneWidth;
+}
+
+bool _isShortWebHome(BuildContext context) {
+  final size = MediaQuery.sizeOf(context);
+  return _isWebHomeLayout(context) && size.height <= 760;
+}
+
 double _homeCardHeight(BuildContext context) {
+  if (_isShortWebHome(context)) {
+    return context.rs(202, min: 186, max: 210);
+  }
+  if (_isWebHomeLayout(context)) {
+    return context.rs(214, min: 194, max: 224);
+  }
   if (_isCompactHomeWidth(context)) {
     return context.rs(236, min: 206, max: 270);
   }
@@ -1919,19 +2253,28 @@ class _ScheduleCardV2 extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final compact = _isCompactHomeWidth(context);
-    final cardRadius = context.rs(36, min: 28, max: 40);
+    final isDark = colorScheme.brightness == Brightness.dark;
+    final compact = _isCompactHomeWidth(context) || _isWebHomeLayout(context);
+    final cardRadius = context.rs(AppRadius.card, min: 28, max: 40);
     final iconCircle = context.rs(
       compact ? 44 : 48,
       min: compact ? 34 : 40,
       max: compact ? 48 : 52,
     );
-    final subjectSize = compact
-        ? context.sp(24, min: 18, max: 28)
-        : context.sp(30, min: 22, max: 32);
-    final labelSize = compact
-        ? context.sp(12, min: 10, max: 13)
-        : context.sp(13, min: 11, max: 14);
+    final subjectSize = kIsWeb
+        ? (compact
+            ? context.sp(24, min: 18, max: 28)
+            : context.sp(30, min: 22, max: 32))
+        : (compact
+            ? context.sp(21, min: 18, max: 26)
+            : context.sp(26, min: 20, max: 30));
+    final labelSize = kIsWeb
+        ? (compact
+            ? context.sp(12, min: 10, max: 13)
+            : context.sp(13, min: 11, max: 14))
+        : (compact
+            ? context.sp(11, min: 10, max: 12)
+            : context.sp(12, min: 10, max: 13));
     final contentGap = compact
         ? context.rs(6, min: 4, max: 8)
         : context.rs(8, min: 6, max: 10);
@@ -2019,7 +2362,8 @@ class _ScheduleCardV2 extends StatelessWidget {
       child: Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(cardRadius),
-          gradient: LinearGradient(
+          color: isDark ? null : colorScheme.surface,
+          gradient: isDark ? AppGradients.cardGradient : LinearGradient(
             begin: Alignment.topRight,
             end: Alignment.bottomLeft,
             colors: [
@@ -2027,13 +2371,12 @@ class _ScheduleCardV2 extends StatelessWidget {
               Color.lerp(colorScheme.surface, colorScheme.primary, 0.05)!,
             ],
           ),
-          border: Border.all(color: colorScheme.onSurface.withAlpha(25)),
-          boxShadow: [
+          border: Border.all(color: isDark ? colorScheme.onSurface.withAlpha(20) : colorScheme.onSurface.withAlpha(25)),
+          boxShadow: isDark ? AppShadows.cardShadow : [
             BoxShadow(
-              color: Colors.black.withAlpha(colorScheme.brightness == Brightness.dark ? 80 : 25),
-              blurRadius: 25,
-              spreadRadius: 1,
-              offset: Offset(0, context.rs(12)),
+              color: Colors.black.withAlpha(25),
+              blurRadius: 15,
+              offset: Offset(0, context.rs(8)),
             ),
           ],
         ),
@@ -2055,20 +2398,22 @@ class _ScheduleCardV2 extends StatelessWidget {
                       vertical: context.rs(6, min: 4, max: 7),
                     ),
                     decoration: BoxDecoration(
-                      color: colorScheme.surface.withAlpha(150),
+                      color: isDark ? AppColors.secondaryBg1 : colorScheme.surface.withAlpha(150),
                       borderRadius: BorderRadius.circular(
                         context.rs(12, min: 10, max: 14),
                       ),
-                      border: Border.all(color: colorScheme.onSurface.withAlpha(20)),
+                      border: Border.all(
+                        color: isDark ? AppColors.border : colorScheme.onSurface.withAlpha(20),
+                      ),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Directionality(
                           textDirection:
-                              RegExp(r"\d").hasMatch(
-                                _normalizeDigits(_formatDayLabel(day)),
-                              )
+                              RegExp(
+                                r"\d",
+                              ).hasMatch(_normalizeDigits(_formatDayLabel(day)))
                               ? TextDirection.ltr
                               : TextDirection.rtl,
                           child: Text(
@@ -2100,7 +2445,7 @@ class _ScheduleCardV2 extends StatelessWidget {
                     child: Icon(
                       Icons.sunny,
                       size: context.rs(24, min: 20, max: 26),
-                      color: const Color(0xFFFFD200),
+                      color: AppColors.gold,
                     ),
                   ),
                 ],
@@ -2114,7 +2459,7 @@ class _ScheduleCardV2 extends StatelessWidget {
                   maxLines: compact ? 2 : 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: colorScheme.onSurface,
+                    color: isDark ? AppColors.textPrimary : colorScheme.onSurface,
                     fontSize: subjectSize,
                     fontWeight: FontWeight.w800,
                     height: 1.0,
@@ -2130,7 +2475,7 @@ class _ScheduleCardV2 extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: colorScheme.onSurface.withAlpha(165),
+                    color: (isDark ? AppColors.textSecondary : colorScheme.onSurface).withAlpha(165),
                     fontSize: labelSize,
                     fontWeight: FontWeight.w500,
                   ),
@@ -2145,7 +2490,7 @@ class _ScheduleCardV2 extends StatelessWidget {
                     vertical: context.rs(4, min: 2, max: 5),
                   ),
                   decoration: BoxDecoration(
-                    color: colorScheme.secondary.withAlpha(30),
+                    color: colorScheme.secondary.withAlpha(25),
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
@@ -2213,7 +2558,8 @@ class _ScheduleInfoBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final compact = _isCompactHomeWidth(context);
+    final isDark = colorScheme.brightness == Brightness.dark;
+    final compact = _isCompactHomeWidth(context) || _isWebHomeLayout(context);
     final horizontalPad = dense
         ? context.rs(8, min: 6, max: 10)
         : context.rs(10, min: 8, max: 12);
@@ -2228,11 +2574,11 @@ class _ScheduleInfoBox extends StatelessWidget {
         verticalPad,
       ),
       decoration: BoxDecoration(
-        color: colorScheme.surface.withAlpha(150),
+        color: isDark ? AppColors.secondaryBg1 : colorScheme.surface.withAlpha(150),
         borderRadius: BorderRadius.circular(
           context.rs(dense ? 18 : 22, min: 14, max: 26),
         ),
-        border: Border.all(color: colorScheme.onSurface.withAlpha(10)),
+        border: Border.all(color: isDark ? AppColors.border : colorScheme.onSurface.withAlpha(10)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -2244,20 +2590,22 @@ class _ScheduleInfoBox extends StatelessWidget {
               Icon(
                 icon,
                 size: context.rs(dense ? 12 : 14, min: 11, max: 16),
-                color: colorScheme.onSurface.withAlpha(100),
+                color: (isDark ? AppColors.textSecondary : colorScheme.onSurface).withAlpha(100),
               ),
               SizedBox(width: context.rs(4, min: 3, max: 5)),
               Text(
                 title,
                 style: TextStyle(
-                  color: colorScheme.onSurface.withAlpha(142),
-                  fontSize: context.sp(dense ? 10 : 11, min: 9, max: 12),
+                  color: (isDark ? AppColors.textSecondary : colorScheme.onSurface).withAlpha(142),
+                  fontSize: kIsWeb
+                      ? context.sp(dense ? 10 : 11, min: 9, max: 12)
+                      : context.sp(dense ? 10 : 11, min: 9, max: 12),
                   fontWeight: FontWeight.w600,
                 ),
               ),
             ],
           ),
-          SizedBox(height: context.rs(4, min: 2, max: 5)),
+          SizedBox(height: context.rs(kIsWeb ? 4 : 3, min: 2, max: 5)),
           Directionality(
             textDirection: forceLtrValue
                 ? TextDirection.ltr
@@ -2268,8 +2616,10 @@ class _ScheduleInfoBox extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               textAlign: forceLtrValue ? TextAlign.left : TextAlign.right,
               style: TextStyle(
-                color: colorScheme.onSurface.withAlpha(200),
-                fontSize: context.sp(dense ? 13 : 14, min: 11, max: 15),
+                color: (isDark ? AppColors.textPrimary : colorScheme.onSurface).withAlpha(200),
+                fontSize: kIsWeb
+                    ? context.sp(dense ? 13 : 14, min: 11, max: 15)
+                    : context.sp(dense ? 12 : 13, min: 10, max: 14),
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -2278,6 +2628,64 @@ class _ScheduleInfoBox extends StatelessWidget {
       ),
     );
   }
+}
+
+class _ActionGlossyPainter extends CustomPainter {
+  final Color iconColor;
+
+  const _ActionGlossyPainter({required this.iconColor});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final r = size.width / 2;
+    final innerR = r - 1.5;
+
+    // Outer glow
+    final glowPaint = Paint()
+      ..shader = RadialGradient(
+        colors: [iconColor.withAlpha(50), Colors.transparent],
+        radius: 1.0,
+      ).createShader(Rect.fromCircle(center: center, radius: r));
+    canvas.drawCircle(center, r + 5, glowPaint);
+
+    // Main body - rich gradient
+    final bodyPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Color.lerp(iconColor, Colors.white, 0.2)!,
+          iconColor,
+          Color.lerp(iconColor, Colors.black, 0.2)!,
+        ],
+        stops: const [0.0, 0.5, 1.0],
+      ).createShader(Rect.fromCircle(center: center, radius: innerR));
+    canvas.drawCircle(center, innerR, bodyPaint);
+
+    // Glossy sheen
+    final clipPath = Path()..addOval(Rect.fromCircle(center: center, radius: innerR));
+    canvas.save();
+    canvas.clipPath(clipPath);
+    final sheenPaint = Paint()
+      ..shader = RadialGradient(
+        colors: [Colors.white.withAlpha(120), Colors.transparent],
+        radius: 1.0,
+        center: const Alignment(-0.35, -0.35),
+      ).createShader(Rect.fromCircle(center: center, radius: innerR));
+    canvas.drawCircle(center, innerR, sheenPaint);
+    canvas.restore();
+
+    // Thin bright rim
+    final rimPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0
+      ..color = Colors.white.withAlpha(45);
+    canvas.drawCircle(center, innerR, rimPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _ActionGlossyPainter old) => old.iconColor != iconColor;
 }
 
 class _ActionCard extends StatelessWidget {
@@ -2300,10 +2708,11 @@ class _ActionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final compact = _isCompactHomeWidth(context);
+    final isDark = colorScheme.brightness == Brightness.dark;
+    final compact = _isCompactHomeWidth(context) || _isWebHomeLayout(context);
     final itemHeight = context.rs(84, min: 72, max: 92);
-    final cardRadius = context.rs(24, min: 18, max: 28);
-    final tapRadius = context.rs(30, min: 22, max: 32);
+    final cardRadius = context.rs(AppRadius.card, min: 20, max: 34);
+    final tapRadius = context.rs(34, min: 24, max: 38);
 
     return FractionallySizedBox(
       widthFactor: compact ? 1.0 : 0.97,
@@ -2321,7 +2730,8 @@ class _ActionCard extends StatelessWidget {
           ),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(cardRadius),
-            gradient: LinearGradient(
+            color: isDark ? null : colorScheme.surface,
+            gradient: isDark ? AppGradients.cardGradient : LinearGradient(
               begin: Alignment.topRight,
               end: Alignment.bottomLeft,
               colors: [
@@ -2330,11 +2740,11 @@ class _ActionCard extends StatelessWidget {
               ],
             ),
             border: Border.all(
-              color: colorScheme.onSurface.withAlpha(colorScheme.brightness == Brightness.dark ? 30 : 15),
+              color: isDark ? colorScheme.onSurface.withAlpha(30) : colorScheme.onSurface.withAlpha(15),
             ),
-            boxShadow: [
+            boxShadow: isDark ? AppShadows.cardShadow : [
               BoxShadow(
-                color: Colors.black.withAlpha(colorScheme.brightness == Brightness.dark ? 50 : 18),
+                color: Colors.black.withAlpha(18),
                 blurRadius: 18,
                 spreadRadius: 0,
                 offset: const Offset(0, 8),
@@ -2355,7 +2765,7 @@ class _ActionCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: colorScheme.onSurface,
+                        color: isDark ? AppColors.textPrimary : colorScheme.onSurface,
                         fontSize: context.sp(14, min: 12, max: 16),
                         fontWeight: FontWeight.w800,
                       ),
@@ -2366,7 +2776,7 @@ class _ActionCard extends StatelessWidget {
                       maxLines: compact ? 2 : 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: colorScheme.onSurface.withAlpha(148),
+                        color: (isDark ? AppColors.textSecondary : colorScheme.onSurface).withAlpha(148),
                         fontSize: context.sp(12, min: 10, max: 14),
                         fontWeight: FontWeight.w500,
                       ),
@@ -2380,11 +2790,11 @@ class _ActionCard extends StatelessWidget {
                 height: context.rs(48, min: 38, max: 54),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: colorScheme.onSurface.withAlpha(10),
+                  color: (isDark ? AppColors.textPrimary : colorScheme.onSurface).withAlpha(10),
                 ),
                 child: Icon(
                   Icons.chevron_left_rounded,
-                  color: colorScheme.onSurface.withAlpha(150),
+                  color: (isDark ? AppColors.textSecondary : colorScheme.onSurface).withAlpha(150),
                   size: context.rs(28, min: 22, max: 30),
                 ),
               ),
@@ -2397,6 +2807,7 @@ class _ActionCard extends StatelessWidget {
 
   Widget _buildActionIcon(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    
     if (icon != null) {
       final size = context.rs(58, min: 48, max: 64);
       return Container(
@@ -2404,50 +2815,22 @@ class _ActionCard extends StatelessWidget {
         height: size,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              iconColor.withAlpha(colorScheme.brightness == Brightness.dark ? 65 : 45),
-              iconColor.withAlpha(colorScheme.brightness == Brightness.dark ? 25 : 15),
-            ],
-          ),
           border: Border.all(
-            color: iconColor.withAlpha(colorScheme.brightness == Brightness.dark ? 100 : 60),
-            width: 1.5,
+            color: iconColor.withAlpha(160),
+            width: 1.8,
           ),
+          boxShadow: [
+            BoxShadow(
+              color: iconColor.withAlpha(25),
+              blurRadius: 10,
+              offset: const Offset(0, 3),
+            ),
+          ],
         ),
-        child: Center(
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              // الضل الملون للأيقونة ليعطي عمق 3D
-              Transform.translate(
-                offset: const Offset(0, 3),
-                child: Icon(
-                  icon,
-                  color: iconColor.withAlpha(colorScheme.brightness == Brightness.dark ? 80 : 40),
-                  size: context.rs(32, min: 28, max: 36),
-                ),
-              ),
-              // الأيقونة الأساسية مع تدرج لوني (تأثير التجسيم)
-              ShaderMask(
-                shaderCallback: (bounds) => LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    colorScheme.brightness == Brightness.dark ? Colors.white : Colors.white.withAlpha(200),
-                    iconColor,
-                  ],
-                ).createShader(bounds),
-                child: Icon(
-                  icon,
-                  color: Colors.white,
-                  size: context.rs(30, min: 26, max: 34),
-                ),
-              ),
-            ],
-          ),
+        child: Icon(
+          icon,
+          color: iconColor,
+          size: context.rs(26, min: 22, max: 30),
         ),
       );
     }
@@ -2462,7 +2845,8 @@ class _ActionCard extends StatelessWidget {
         width: imageSize,
         height: imageSize,
         fit: BoxFit.contain,
-        cacheWidth: (imageSize * MediaQuery.of(context).devicePixelRatio).round(),
+        cacheWidth: (imageSize * MediaQuery.of(context).devicePixelRatio)
+            .round(),
         filterQuality: FilterQuality.medium,
       ),
     );
@@ -2751,7 +3135,7 @@ bool _isLiveSession(Map<String, dynamic> item) {
       now.isBefore(end);
 }
 
-int _scheduleSortComparator(Map<String, dynamic> a, Map<String, dynamic> b) {
+int _scheduleSortComparator(dynamic a, dynamic b) {
   final today = DateTime.now().weekday;
   final ad = _dayNumber(a["day"]?.toString());
   final bd = _dayNumber(b["day"]?.toString());

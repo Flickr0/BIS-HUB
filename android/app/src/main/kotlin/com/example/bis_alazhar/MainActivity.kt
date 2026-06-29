@@ -1,7 +1,10 @@
 package com.example.bis_alazhar
 
 import android.content.Intent
+import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
+import android.view.Display
 import com.example.bis_alazhar.focus.FocusBlockerBridge
 import com.example.bis_alazhar.focus.FocusBlockerPackages
 import com.example.bis_alazhar.focus.FocusBlockerPrefs
@@ -14,6 +17,16 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
   private val methodChannelName = "focus_blocker/method"
   private val eventChannelName = "focus_blocker/events"
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    preferHighestRefreshRate()
+  }
+
+  override fun onResume() {
+    super.onResume()
+    preferHighestRefreshRate()
+  }
 
   override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
     super.configureFlutterEngine(flutterEngine)
@@ -92,5 +105,38 @@ class MainActivity : FlutterActivity() {
     val enabled =
       Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
     return enabled?.contains(serviceId) == true
+  }
+
+  @Suppress("DEPRECATION")
+  private fun preferHighestRefreshRate() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+
+    val currentDisplay: Display? =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else windowManager.defaultDisplay
+
+    val bestMode = currentDisplay
+      ?.supportedModes
+      ?.maxWithOrNull(
+        compareBy<Display.Mode> { it.refreshRate }
+          .thenBy { it.physicalWidth * it.physicalHeight }
+      )
+      ?: return
+
+    val params = window.attributes
+    var changed = false
+
+    if (params.preferredDisplayModeId != bestMode.modeId) {
+      params.preferredDisplayModeId = bestMode.modeId
+      changed = true
+    }
+
+    if (params.preferredRefreshRate != bestMode.refreshRate) {
+      params.preferredRefreshRate = bestMode.refreshRate
+      changed = true
+    }
+
+    if (changed) {
+      window.attributes = params
+    }
   }
 }

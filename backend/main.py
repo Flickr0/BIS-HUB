@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, joinedload
 from passlib.context import CryptContext
 from jose import jwt
-from datetime import datetime
+from datetime import datetime, timezone
 import time
 import os
 import re
@@ -1068,6 +1068,8 @@ def serialize_public_profile(u: User, *, include_private: bool = False) -> dict:
         "is_owner": is_owner_user(u),
         "is_admin": bool(u.is_admin),
         "hide_private_info": hide_private_info,
+        "study_year": u.study_year,
+        "study_group": u.study_group,
     }
 
     if not hide_private:
@@ -1295,6 +1297,7 @@ def get_schedule(
         None,
         description="bis_cairo_boys/bis_cairo_girls/bis_assiut_girls/bis_tafahna_girls",
     ),
+    study_year: Optional[int] = Query(None, ge=1, le=4, description="1-4"),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -1312,16 +1315,21 @@ def get_schedule(
             detail=f"Group {group} is not enabled for this college",
         )
 
-    base_params = {"day": day, "group": group, "college": college_key}
+    # Use study_year from user profile if not explicitly provided
+    if study_year is None:
+        study_year = getattr(user, "study_year", None) or 1
+
+    base_params: dict = {"day": day, "group": group, "college": college_key, "study_year": study_year}
 
     items = db.execute(
         text(
             """
-            SELECT id, day, "group", college, subject, subject_code, start_time, end_time, place, type
+            SELECT id, day, "group", college, study_year, subject, subject_code, start_time, end_time, place, type
             FROM schedules
             WHERE LOWER(TRIM(day)) = :day
               AND UPPER(TRIM(COALESCE(NULLIF("group", ''), 'A'))) = :group
               AND LOWER(COALESCE(NULLIF(TRIM(college), ''), :college)) = :college
+              AND COALESCE(study_year, 1) = :study_year
             ORDER BY start_time
             """
         ),
@@ -1339,14 +1347,15 @@ def get_schedule(
         items = db.execute(
             text(
                 """
-                SELECT id, day, "group", college, subject, subject_code, start_time, end_time, place, type
+                SELECT id, day, "group", college, study_year, subject, subject_code, start_time, end_time, place, type
                 FROM schedules
                 WHERE LOWER(TRIM(day)) = :day
                   AND UPPER(TRIM(COALESCE(NULLIF("group", ''), 'A'))) = :group
+                  AND COALESCE(study_year, 1) = :study_year
                 ORDER BY start_time
                 """
             ),
-            {"day": day, "group": group},
+            {"day": day, "group": group, "study_year": study_year},
         ).mappings().all()
     return {"items": [dict(row) for row in items]}
 
@@ -1426,13 +1435,17 @@ def add_schedule_item(
     )
     owner_university_id = (str(getattr(admin, "university_id", "")).strip() or "system")
 
+    # 🆕 Study year from payload (default to 1)
+    study_year = int(payload.get("study_year") or 1)
+    study_year = max(1, min(4, study_year))
+
     db.execute(
         text(
             """
             INSERT INTO schedules
-              (university_id, day, "group", college, subject, subject_code, start_time, end_time, place, type)
+              (university_id, day, "group", college, study_year, subject, subject_code, start_time, end_time, place, type)
             VALUES
-              (:uid, :day, :group, :college, :subject, :code, :start, :end, :place, :type)
+              (:uid, :day, :group, :college, :study_year, :subject, :code, :start, :end, :place, :type)
             """
         ),
         {
@@ -1440,6 +1453,7 @@ def add_schedule_item(
             "day": day,
             "group": group,
             "college": college,
+            "study_year": study_year,
             "subject": subject,
             "code": subject_code,
             "start": start_time,
@@ -1624,6 +1638,9 @@ class RegisterRequest(BaseModel):
     email: Optional[str] = None
     phone: Optional[str] = None
     hide_private_info: Optional[bool] = None
+    # 🆕 Study year & group
+    study_year: int = Field(default=1, ge=1, le=4)
+    study_group: str = Field(default="A", pattern=r"^[A-D]$")
 
 
 class LoginRequest(BaseModel):
@@ -1643,6 +1660,9 @@ class GoogleRegisterRequest(BaseModel):
     avatar: str = "male"
     phone: Optional[str] = None
     hide_private_info: Optional[bool] = None
+    # 🆕 Study year & group
+    study_year: int = Field(default=1, ge=1, le=4)
+    study_group: str = Field(default="A", pattern=r"^[A-D]$")
 
 
 class SubjectCreateRequest(BaseModel):
@@ -1714,6 +1734,8 @@ class PublicProfileUpdateRequest(BaseModel):
     linkedin_link: Optional[str] = None
     x_link: Optional[str] = None
     hide_private_info: Optional[bool] = None
+    study_year: Optional[int] = Field(default=None, ge=1, le=4)
+    study_group: Optional[str] = Field(default=None, pattern=r"^[A-D]$")
 
 
 # ---------- Health ----------
@@ -1801,6 +1823,8 @@ def register(req: RegisterRequest, db: Session = Depends(get_db)):
         email=email,
         phone=phone,
         hide_private_info=hide_private_info,
+        study_year=req.study_year,
+        study_group=req.study_group.upper(),
     )
 
     db.add(user)
@@ -1861,6 +1885,8 @@ async def check_google_user(req: GoogleAuthRequest, db: Session = Depends(get_db
                     "avatar": user.avatar,
                     "is_admin": user.is_admin,
                     "is_owner": is_owner_user(user),
+                    "study_year": user.study_year,
+                    "study_group": user.study_group,
                 }
             }
         else:
@@ -1913,6 +1939,8 @@ async def register_google(req: GoogleRegisterRequest, db: Session = Depends(get_
             hide_private_info=bool(req.hide_private_info),
             hashed_password="GOOGLE_AUTH", # Placeholder
             is_admin=False,
+            study_year=req.study_year,
+            study_group=req.study_group.upper(),
         )
 
         db.add(user)
@@ -1975,6 +2003,8 @@ async def login(req: LoginRequest, db: Session = Depends(get_db)):
                 user_college,
                 COLLEGE_OPTIONS[DEFAULT_COLLEGE],
             ),
+            "study_year": user.study_year,
+            "study_group": user.study_group,
             "name": user.name,
             "avatar": user.avatar,
             "is_admin": user.is_admin,
@@ -2003,6 +2033,8 @@ def me(user: User = Depends(get_current_user)):
         "college_label": COLLEGE_OPTIONS.get(college, COLLEGE_OPTIONS[DEFAULT_COLLEGE]),
         "name": user.name,
         "avatar": user.avatar,
+        "study_year": user.study_year,
+        "study_group": user.study_group,
         "is_admin": user.is_admin,
         "is_owner": is_owner_user(user),
     }
@@ -2042,6 +2074,8 @@ def update_public_profile(
         "linkedin_link": payload.linkedin_link,
         "x_link": payload.x_link,
         "hide_private_info": payload.hide_private_info,
+        "study_year": payload.study_year,
+        "study_group": payload.study_group,
     }
     if not any(v is not None for v in updates.values()):
         return {
@@ -2089,6 +2123,12 @@ def update_public_profile(
         )
     if payload.hide_private_info is not None:
         u.hide_private_info = bool(payload.hide_private_info)
+
+    # 🆕 Study year & group
+    if payload.study_year is not None:
+        u.study_year = int(payload.study_year)
+    if payload.study_group is not None:
+        u.study_group = payload.study_group.strip().upper()
 
     db.commit()
     db.refresh(u)
@@ -3164,8 +3204,10 @@ async def admin_create_popup_message(
     message_text = req.message.strip()
     if not message_text:
         raise HTTPException(status_code=400, detail="Message is required")
-    if req.expires_at is not None and req.expires_at <= datetime.utcnow():
-        raise HTTPException(status_code=400, detail="Expiration time must be in the future")
+    if req.expires_at is not None:
+        now = datetime.now(timezone.utc) if req.expires_at.tzinfo else datetime.utcnow()
+        if req.expires_at <= now:
+            raise HTTPException(status_code=400, detail="Expiration time must be in the future")
     link_url = _clean_optional(req.link_url)
     link_label = _clean_optional(req.link_label)
     if link_url and not (link_url.startswith("http://") or link_url.startswith("https://")):

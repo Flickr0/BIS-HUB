@@ -6,8 +6,11 @@ import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:bis_alazhar/app/widgets/aurora_background.dart';
 import 'package:bis_alazhar/app/widgets/user_avatar.dart';
+import 'package:bis_alazhar/app/theme_tokens.dart';
+import 'package:bis_alazhar/core/utils/app_responsive.dart';
 import 'package:bis_alazhar/core/utils/input_validators.dart';
 import '../../api/endpoints.dart';
+import 'package:bis_alazhar/core/storage/token_storage.dart';
 import 'profile_api.dart';
 
 class EditProfileScreen extends StatefulWidget {
@@ -42,6 +45,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   bool _uploadingAvatar = false;
   bool _avatarMarkedForRemoval = false;
   bool _hidePrivateInfo = false;
+  int? _studyYear;
+  String? _studyGroup;
 
   bool saving = false;
 
@@ -92,6 +97,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     xC = TextEditingController(text: widget.initial["x_link"] ?? "");
     _hidePrivateInfo = _toBool(widget.initial["hide_private_info"]);
     _avatarUrl = _resolveAvatar(widget.initial["avatar"]);
+    _studyYear = widget.initial["study_year"] is int
+        ? widget.initial["study_year"] as int
+        : 1;
+    _studyGroup = (widget.initial["study_group"]?.toString() ?? "A").trim().toUpperCase();
   }
 
   @override
@@ -125,7 +134,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       uiSettings: [
         AndroidUiSettings(
           toolbarTitle: "\u0642\u0635 \u0627\u0644\u0635\u0648\u0631\u0629",
-          toolbarColor: const Color(0xFF122342),
+          toolbarColor: Theme.of(context).colorScheme.surface,
           toolbarWidgetColor: Colors.white,
           lockAspectRatio: true,
           hideBottomControls: false,
@@ -189,7 +198,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             "\u062d\u0635\u0644 \u062e\u0637\u0623: $e",
             style: const TextStyle(color: Colors.white),
           ),
-          backgroundColor: const Color(0xFF122342),
+          backgroundColor: Theme.of(context).colorScheme.surface,
         ),
       );
     } finally {
@@ -238,8 +247,18 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         linkedinLink: linkedin,
         xLink: xLink,
         hidePrivateInfo: hidePrivate,
+        studyYear: _studyYear,
+        studyGroup: _studyGroup,
       );
       if (!mounted) return;
+      // 🆕 Persist study_year & study_group so Home and Schedule screens
+      // pick up the new values on next load (from TokenStorage)
+      if (_studyYear != null) {
+        await TokenStorage.saveStudyYear(_studyYear!);
+      }
+      if (_studyGroup != null && _studyGroup!.trim().isNotEmpty) {
+        await TokenStorage.saveStudyGroup(_studyGroup!.trim().toUpperCase());
+      }
       Navigator.pop(context, true);
     } on DioException catch (e) {
       if (!mounted) return;
@@ -250,7 +269,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             "\u0641\u0634\u0644 \u0627\u0644\u062a\u0639\u062f\u064a\u0644: $msg",
             style: const TextStyle(color: Colors.white),
           ),
-          backgroundColor: const Color(0xFF122342),
+          backgroundColor: Theme.of(context).colorScheme.surface,
         ),
       );
     } catch (e) {
@@ -261,7 +280,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             "\u062d\u0635\u0644 \u062e\u0637\u0623: $e",
             style: const TextStyle(color: Colors.white),
           ),
-          backgroundColor: const Color(0xFF122342),
+          backgroundColor: Theme.of(context).colorScheme.surface,
         ),
       );
     } finally {
@@ -311,53 +330,57 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             child: Form(
               key: _formKey,
               child: ListView(
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.all(context.rs(16, min: 12, max: 20)),
                 children: [
-                  const SizedBox(height: kToolbarHeight),
+                  SizedBox(height: context.rs(kToolbarHeight - 10, min: 40, max: 60)),
                   Center(
                     child: Column(
                       children: [
                         UserAvatar(
                           imageUrl: _avatarUrl,
-                          size: 88,
+                          size: context.rs(88, min: 72, max: 100),
                           backgroundColor: colorScheme.primary.withAlpha(isDark ? 40 : 20),
                           initialsColor: colorScheme.primary,
                           fallbackIcon: Icons.person_outline,
-                          iconSize: 40,
+                          iconSize: context.rs(40, min: 32, max: 44),
                         ),
-                        const SizedBox(height: 10),
+                        SizedBox(height: context.rs(10, min: 8, max: 12)),
                         SizedBox(
-                          height: 38,
+                          height: context.rs(38, min: 34, max: 42),
                           child: OutlinedButton.icon(
                             onPressed: _uploadingAvatar ? null : _pickAvatar,
                             icon: _uploadingAvatar
                                 ? SizedBox(
-                                    width: 16,
-                                    height: 16,
+                                    width: context.rs(16, min: 14, max: 18),
+                                    height: context.rs(16, min: 14, max: 18),
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2,
                                       color: colorScheme.primary,
                                     ),
                                   )
-                                : const Icon(
+                                : Icon(
                                     Icons.photo_camera_outlined,
-                                    size: 18,
+                                    size: context.rs(18, min: 16, max: 20),
                                   ),
-                            label: const Text(
+                            label: Text(
                               "\u062a\u063a\u064a\u064a\u0631 \u0627\u0644\u0635\u0648\u0631\u0629",
+                              style: TextStyle(fontSize: context.sp(13, min: 11, max: 14)),
                             ),
                           ),
                         ),
                         if (_avatarUrl != null) ...[
-                          const SizedBox(height: 8),
+                          SizedBox(height: context.rs(8, min: 6, max: 10)),
                           SizedBox(
-                            height: 34,
+                            height: context.rs(34, min: 30, max: 38),
                             child: TextButton.icon(
                               onPressed: saving || _uploadingAvatar
                                   ? null
                                   : _removeAvatar,
-                              icon: const Icon(Icons.delete_outline, size: 18),
-                              label: const Text("Remove photo"),
+                              icon: Icon(Icons.delete_outline, size: context.rs(18, min: 16, max: 20)),
+                              label: Text(
+                                "Remove photo",
+                                style: TextStyle(fontSize: context.sp(13, min: 11, max: 14)),
+                              ),
                               style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
                             ),
                           ),
@@ -368,10 +391,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   const SizedBox(height: 16),
                   Container(
                     decoration: BoxDecoration(
-                      color: colorScheme.surface,
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(color: colorScheme.onSurface.withAlpha(isDark ? 26 : 12)),
-                      boxShadow: isDark ? [] : [
+                      color: isDark ? AppColors.cardBg.withOpacity(AppColors.cardOpacity) : colorScheme.surface,
+                      borderRadius: BorderRadius.circular(context.rs(AppRadius.card, min: 20, max: 34)),
+                      border: Border.all(color: isDark ? AppColors.border : colorScheme.onSurface.withAlpha(12)),
+                      gradient: isDark ? AppGradients.cardGradient : null,
+                      boxShadow: isDark ? AppShadows.cardShadow : [
                         BoxShadow(
                           color: Colors.black.withAlpha(15),
                           blurRadius: 10,
@@ -379,7 +403,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         ),
                       ],
                     ),
-                    padding: const EdgeInsets.all(24.0),
+                    padding: EdgeInsets.all(context.rs(20, min: 16, max: 20)),
                     child: Column(
                       children: [
                         TextFormField(
@@ -444,6 +468,54 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                           maxLength: 500,
                           decoration: _inputDecoration("Bio", icon: Icons.description_outlined),
                           validator: InputValidators.bioOptional,
+                        ),
+                        const SizedBox(height: 12),
+                        // 🆕 الفرقة الدراسية
+                        DropdownButtonFormField<int>(
+                          value: _studyYear ?? 1,
+                          decoration: _inputDecoration(
+                            "الفرقة الدراسية",
+                            icon: Icons.class_outlined,
+                          ),
+                          dropdownColor: colorScheme.surface,
+                          iconEnabledColor: colorScheme.onSurface,
+                          style: TextStyle(color: colorScheme.onSurface),
+                          items: [1, 2, 3, 4]
+                              .map(
+                                (year) => DropdownMenuItem<int>(
+                                  value: year,
+                                  child: Text(
+                                    "الفرقة $year",
+                                    style: TextStyle(color: colorScheme.onSurface),
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (v) => setState(() => _studyYear = v!),
+                        ),
+                        const SizedBox(height: 12),
+                        // 🆕 الشعبة (Group)
+                        DropdownButtonFormField<String>(
+                          value: _studyGroup ?? "A",
+                          decoration: _inputDecoration(
+                            "الشعبة (Group)",
+                            icon: Icons.group_outlined,
+                          ),
+                          dropdownColor: colorScheme.surface,
+                          iconEnabledColor: colorScheme.onSurface,
+                          style: TextStyle(color: colorScheme.onSurface),
+                          items: ["A", "B", "C", "D"]
+                              .map(
+                                (g) => DropdownMenuItem<String>(
+                                  value: g,
+                                  child: Text(
+                                    "Group $g",
+                                    style: TextStyle(color: colorScheme.onSurface),
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (v) => setState(() => _studyGroup = v!),
                         ),
                         const SizedBox(height: 12),
                         TextFormField(
@@ -512,18 +584,17 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     ),
                   ),
                   const SizedBox(height: 24),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 52,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      height: context.rs(48, min: 44, max: 52),
                       child: FilledButton(
                         onPressed: saving ? null : save,
                         style: FilledButton.styleFrom(
                           backgroundColor: colorScheme.primary,
                           foregroundColor: Colors.white,
+                          elevation: 0,
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(context.rs(AppRadius.button, min: 14, max: 18)),
                           ),
                         ),
                         child: saving
@@ -544,7 +615,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                               ),
                       ),
                     ),
-                  ),
                 ],
               ),
             ),

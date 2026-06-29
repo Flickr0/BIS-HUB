@@ -74,7 +74,7 @@ class HomeScheduleSnapshotModel {
           ? Map<String, dynamic>.from(nextRaw)
           : null,
       remainingTodayClasses: remainingRaw
-          .whereType<Map>()
+          .whereType<Map<String, dynamic>>()
           .map((e) => Map<String, dynamic>.from(e))
           .toList(),
     );

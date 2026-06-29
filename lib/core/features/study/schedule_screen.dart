@@ -6,6 +6,7 @@ import "package:flutter/material.dart";
 import 'package:bis_alazhar/app/widgets/aurora_background.dart';
 import "package:bis_alazhar/core/storage/token_storage.dart";
 import "package:bis_alazhar/core/utils/app_responsive.dart";
+import "../../../app/theme_tokens.dart";
 import "study_api.dart";
 import "repositories/schedule_repository_impl.dart";
 
@@ -45,6 +46,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   int _selectedGroupIndex = 0;
   List<String> _availableGroups = const ["A"];
   String _cacheScope = "guest";
+  int _studyYear = 1;
 
   @override
   void initState() {
@@ -60,7 +62,22 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       _cacheScope =
           (universityId == null || universityId.isEmpty) ? "guest" : universityId;
     });
+    // 🆕 Load stored study year and group
+    final savedYear = await TokenStorage.getStudyYear();
+    final savedGroup = await TokenStorage.getStudyGroup();
+    if (!mounted) return;
+    setState(() {
+      _studyYear = savedYear ?? 1;
+    });
     await _hydrateGroupsFromCache();
+    // If we have a stored study group, prefer it as the selected group
+    if (savedGroup != null && savedGroup.isNotEmpty) {
+      final normalized = savedGroup.trim().toUpperCase();
+      final idx = _availableGroups.indexOf(normalized);
+      if (idx >= 0) {
+        setState(() => _selectedGroupIndex = idx);
+      }
+    }
     await _load();
     unawaited(_refreshGroupsFromApi());
   }
@@ -130,6 +147,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
         ? null
         : await _repository.getCachedSchedule(
             scope: _cacheScope,
+            studyYear: _studyYear,
             day: day,
             group: group,
           );
@@ -156,6 +174,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       final sync = await _repository.syncSchedule(
         token: token,
         scope: _cacheScope,
+        studyYear: _studyYear,
         day: day,
         group: group,
       );
@@ -346,10 +365,12 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
 
   Widget _buildDaySelector() {
     final colorScheme = Theme.of(context).colorScheme;
+    final isDark = colorScheme.brightness == Brightness.dark;
     final accent = colorScheme.primary;
     final height = context.rs(56, min: 48, max: 64);
     final itemWidth = context.rs(48, min: 40, max: 56);
     final fontSize = context.sp(12, min: 10, max: 14);
+    final cardRadius = context.rs(14, min: 12, max: 16);
 
     return SizedBox(
       height: height,
@@ -366,7 +387,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                 child: SizedBox(
                   width: itemWidth,
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(context.rs(16)),
+                    borderRadius: BorderRadius.circular(cardRadius),
                     onTap: () => _selectDay(index),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -376,7 +397,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: selected ? accent : colorScheme.onSurface.withAlpha(150),
+                            color: selected ? accent : (isDark ? AppColors.textSecondary : colorScheme.onSurface).withAlpha(150),
                             fontWeight: FontWeight.w700,
                             fontSize: fontSize,
                           ),
@@ -405,11 +426,13 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
 
   Widget _buildGroupSelector() {
     final colorScheme = Theme.of(context).colorScheme;
+    final isDark = colorScheme.brightness == Brightness.dark;
     final accent = colorScheme.primary;
     final height = context.rs(72, min: 64, max: 80);
     final itemWidth = context.rs(72, min: 64, max: 80);
     final labelSize = context.sp(11, min: 9, max: 13);
     final valueSize = context.sp(18, min: 16, max: 22);
+    final cardRadius = context.rs(14, min: 12, max: 16);
 
     return SizedBox(
       height: height,
@@ -425,16 +448,16 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                 child: SizedBox(
                   width: itemWidth,
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(context.rs(14)),
+                    borderRadius: BorderRadius.circular(cardRadius),
                     onTap: () => _selectGroup(index),
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 180),
                       padding: EdgeInsets.symmetric(vertical: context.rs(10, min: 8, max: 12)),
                       decoration: BoxDecoration(
-                        color: selected ? accent : colorScheme.onSurface.withAlpha(12),
-                        borderRadius: BorderRadius.circular(context.rs(14)),
+                        color: selected ? accent : (isDark ? AppColors.componentNavy : colorScheme.onSurface.withAlpha(12)),
+                        borderRadius: BorderRadius.circular(cardRadius),
                         border: Border.all(
-                          color: selected ? accent.withAlpha(200) : colorScheme.onSurface.withAlpha(20),
+                          color: selected ? accent.withAlpha(200) : (isDark ? AppColors.border : colorScheme.onSurface.withAlpha(20)),
                         ),
                         boxShadow: selected
                             ? [
@@ -452,7 +475,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                           Text(
                             "Group",
                             style: TextStyle(
-                              color: selected ? Colors.white.withAlpha(230) : colorScheme.onSurface.withAlpha(150),
+                              color: selected ? colorScheme.onSurface.withAlpha(230) : colorScheme.onSurface.withAlpha(150),
                               fontWeight: FontWeight.w600,
                               fontSize: labelSize,
                             ),
@@ -593,7 +616,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 color: isActive
-                                    ? _typeAccentColor(type)
+                                    ? _typeAccentColor(type, colorScheme: colorScheme)
                                     : colorScheme.onSurface.withAlpha(60),
                                 border: Border.all(
                                   color: colorScheme.surface,
@@ -602,7 +625,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                                 boxShadow: isActive && !reduceEffects
                                     ? [
                                         BoxShadow(
-                                          color: _typeAccentColor(type).withAlpha(180),
+                                          color: _typeAccentColor(type, colorScheme: colorScheme).withAlpha(80),
                                           blurRadius: context.rs(14, min: 10, max: 18),
                                         ),
                                       ]
@@ -635,14 +658,15 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   }) {
     final colorScheme = Theme.of(context).colorScheme;
     final isDark = colorScheme.brightness == Brightness.dark;
-    final accent = _typeAccentColor(type);
+    final accent = _typeAccentColor(type, colorScheme: colorScheme);
     final title = code.trim().isNotEmpty ? code : subject;
     final rangeText = _buildRangeText(start, end);
     final showActiveEffects = isActive && !reduceEffects;
     final cardBorderColor = isActive ? accent.withAlpha(150) : colorScheme.onSurface.withAlpha(20);
+    final cardRadius = context.rs(14, min: 12, max: 16);
 
     return ClipRRect(
-      borderRadius: BorderRadius.circular(context.rs(16)),
+      borderRadius: BorderRadius.circular(cardRadius),
       child: BackdropFilter(
         filter: ImageFilter.blur(
           sigmaX: reduceEffects ? 0 : context.rs(16),
@@ -653,7 +677,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
           padding: EdgeInsets.all(context.rs(20, min: 16, max: 24)),
           decoration: BoxDecoration(
             color: colorScheme.surface.withAlpha(isDark ? 153 : 230),
-            borderRadius: BorderRadius.circular(context.rs(16)),
+            borderRadius: BorderRadius.circular(cardRadius),
             border: Border.all(color: cardBorderColor),
             boxShadow: [
               BoxShadow(
@@ -691,10 +715,10 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                     width: context.rs(4),
                     decoration: BoxDecoration(
                       color: accent,
-                      borderRadius: BorderRadius.circular(context.rs(10)),
+                      borderRadius: BorderRadius.circular(context.rs(8, min: 6, max: 10)),
                       boxShadow: [
                         BoxShadow(
-                          color: accent.withAlpha(140),
+                          color: accent.withAlpha(100),
                           blurRadius: context.rs(12),
                         ),
                       ],
@@ -778,7 +802,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                           height: context.rs(40, min: 34, max: 46),
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: isDark ? const Color(0xFF132033) : colorScheme.surface,
+                            color: colorScheme.surface,
                             border: Border.all(color: accent.withAlpha(90)),
                           ),
                           child: Icon(
@@ -806,7 +830,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       child: Container(
         padding: EdgeInsets.symmetric(horizontal: context.rs(10, min: 8, max: 12), vertical: context.rs(6, min: 4, max: 8)),
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF0F1628).withAlpha(200) : colorScheme.surface,
+          color: isDark ? null : colorScheme.surface,
+          gradient: isDark ? AppGradients.cardGradient : null,
           borderRadius: BorderRadius.circular(context.rs(12, min: 10, max: 14)),
           border: Border.all(color: accent.withAlpha(80)),
           boxShadow: isDark ? [] : [BoxShadow(color: Colors.black.withAlpha(10), blurRadius: 4)],
@@ -839,7 +864,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: context.rs(12, min: 10, max: 16), vertical: context.rs(8, min: 6, max: 10)),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF141F32) : colorScheme.surface,
+        color: isDark ? null : colorScheme.surface,
+        gradient: isDark ? AppGradients.cardGradient : null,
         borderRadius: BorderRadius.circular(context.rs(12, min: 10, max: 14)),
         border: Border.all(color: colorScheme.onSurface.withAlpha(24)),
         boxShadow: isDark ? [] : [BoxShadow(color: Colors.black.withAlpha(10), blurRadius: 4)],
@@ -873,24 +899,25 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     bool ltr = false,
     bool mono = false,
   }) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: Colors.white.withAlpha(8),
+        color: colorScheme.onSurface.withAlpha(12),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Colors.white.withAlpha(28)),
+        border: Border.all(color: colorScheme.onSurface.withAlpha(30)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: Colors.white.withAlpha(200)),
+          Icon(icon, size: 14, color: colorScheme.onSurface.withAlpha(180)),
           const SizedBox(width: 6),
           Directionality(
             textDirection: ltr ? TextDirection.ltr : TextDirection.rtl,
             child: Text(
               text,
               style: TextStyle(
-                color: Colors.white.withAlpha(200),
+                color: colorScheme.onSurface.withAlpha(180),
                 fontWeight: FontWeight.w600,
                 fontSize: 12,
                 fontFamily: mono ? "monospace" : null,
@@ -943,14 +970,14 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     return "lecture";
   }
 
-  Color _typeAccentColor(String type) {
+  Color _typeAccentColor(String type, {required ColorScheme colorScheme}) {
     switch (type) {
       case "lab":
-        return const Color(0xFF8A5CFF);
+        return colorScheme.tertiary;
       case "workshop":
-        return const Color(0xFFFF8A3D);
+        return colorScheme.secondary;
       default:
-        return const Color(0xFF19D1FF);
+        return colorScheme.primary;
     }
   }
 
@@ -1116,7 +1143,7 @@ String _formatTime(dynamic value) {
   return _hhmm(h, mm);
 }
 
-int _scheduleSortComparator(Map<String, dynamic> a, Map<String, dynamic> b) {
+int _scheduleSortComparator(dynamic a, dynamic b) {
   final ad = _dayNumber(
     _pick(a, const ["day", "weekday", "day_name", "day_label", "date"], ""),
   );

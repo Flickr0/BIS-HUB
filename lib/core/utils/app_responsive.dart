@@ -1,17 +1,25 @@
+import "package:flutter/foundation.dart";
 import "package:flutter/material.dart";
 
 class AppResponsive {
   static const double _referenceWidth = 390;
   static const double _minScale = 0.82;
-  static const double _maxScale = 1.00;
+  static double get _maxScale => 1.00;
+  static const double maxWebPhoneWidth = 600;
 
   static const double maxPhoneContentWidth = 430;
   static const double maxTabletContentWidth = 540;
 
   static double scaleOf(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
-    final raw = width / _referenceWidth;
+    
+    if (kIsWeb) {
+      if (width > 600) return 0.82;
+      final raw = width / _referenceWidth;
+      return raw.clamp(_minScale, 1.0).toDouble();
+    }
 
+    final raw = width / _referenceWidth;
     return raw.clamp(_minScale, _maxScale).toDouble();
   }
 
@@ -22,11 +30,11 @@ class AppResponsive {
   }
 
   static double size(
-      BuildContext context,
-      double value, {
-        double? min,
-        double? max,
-      }) {
+    BuildContext context,
+    double value, {
+    double? min,
+    double? max,
+  }) {
     double out = value * scaleOf(context);
 
     if (min != null && out < min) {
@@ -41,20 +49,28 @@ class AppResponsive {
   }
 
   static double font(
-      BuildContext context,
-      double value, {
-        double? min,
-        double? max,
-      }) {
+    BuildContext context,
+    double value, {
+    double? min,
+    double? max,
+  }) {
     final shortestSide = MediaQuery.sizeOf(context).shortestSide;
 
-    final deviceScale = shortestSide <= 320
-        ? 0.88
-        : shortestSide <= 360
-        ? 0.92
-        : shortestSide <= 390
-        ? 0.96
-        : 1.0;
+    final deviceScale = kIsWeb
+        ? (shortestSide <= 320
+            ? 0.88
+            : shortestSide <= 360
+                ? 0.92
+                : shortestSide <= 390
+                    ? 0.96
+                    : 1.0)
+        : (shortestSide <= 320
+            ? 0.82
+            : shortestSide <= 360
+                ? 0.86
+                : shortestSide <= 390
+                    ? 0.90
+                    : 0.92);
 
     double out = value * deviceScale;
 
@@ -70,49 +86,39 @@ class AppResponsive {
   }
 
   static double rs(
-      BuildContext context,
-      double value, {
-        double? min,
-        double? max,
-      }) {
-    return size(
-      context,
-      value,
-      min: min,
-      max: max,
-    );
+    BuildContext context,
+    double value, {
+    double? min,
+    double? max,
+  }) {
+    return size(context, value, min: min, max: max);
   }
 
   static double sp(
-      BuildContext context,
-      double value, {
-        double? min,
-        double? max,
-      }) {
-    return font(
-      context,
-      value,
-      min: min,
-      max: max,
-    );
+    BuildContext context,
+    double value, {
+    double? min,
+    double? max,
+  }) {
+    return font(context, value, min: min, max: max);
   }
 
   static double horizontalPagePadding(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
 
-    final shortestSide = MediaQuery.sizeOf(context).shortestSide;
+    if (kIsWeb) {
+      // على الويب، نزيد الحواف الجانبية كلما زاد عرض الشاشة للحفاظ على المحتوى في المنتصف بشكل أنيق
+      if (width > 800) return (width - 720) / 2;
+      if (width > 500) return (width - 480) / 2;
+      return 16.0; // للموبايلات في المتصفح
+    }
 
+    final shortestSide = MediaQuery.sizeOf(context).shortestSide;
     final maxContentWidth = shortestSide >= 600
         ? maxTabletContentWidth
         : maxPhoneContentWidth;
 
-    final innerPadding = size(
-      context,
-      18,
-      min: 12,
-      max: 18,
-    );
-
+    final innerPadding = size(context, 18, min: 12, max: 18);
     final outerPadding = ((width - maxContentWidth) / 2)
         .clamp(0.0, double.infinity)
         .toDouble();
@@ -121,10 +127,10 @@ class AppResponsive {
   }
 
   static EdgeInsets pageInsets(
-      BuildContext context, {
-        double top = 0,
-        double bottom = 0,
-      }) {
+    BuildContext context, {
+    double top = 0,
+    double bottom = 0,
+  }) {
     final horizontal = horizontalPagePadding(context);
 
     return EdgeInsets.fromLTRB(
@@ -135,10 +141,7 @@ class AppResponsive {
     );
   }
 
-  static EdgeInsets scaleInsets(
-      BuildContext context,
-      EdgeInsets insets,
-      ) {
+  static EdgeInsets scaleInsets(BuildContext context, EdgeInsets insets) {
     return EdgeInsets.fromLTRB(
       size(context, insets.left),
       size(context, insets.top),
@@ -147,83 +150,144 @@ class AppResponsive {
     );
   }
 
-  static TextScaler adaptiveTextScaler(
-      MediaQueryData data,
-      ) {
+  static TextScaler adaptiveTextScaler(MediaQueryData data) {
     final systemScale = data.textScaler.scale(1.0);
 
-    final effective = systemScale.clamp(0.85, 1.3);
+    if (kIsWeb) {
+      return TextScaler.linear((systemScale * 0.92).clamp(0.8, 1.15));
+    }
 
-    return TextScaler.linear(effective);
+    return TextScaler.linear(systemScale);
   }
 
   static double globalScaleForWidth(double width) {
+    if (width <= 320) return 0.88;
+    if (width <= 360) return 0.94;
     return 1.0;
+  }
+
+  static bool shouldBlockWebLargeScreen(MediaQueryData mediaQuery) {
+    if (!kIsWeb) return false;
+
+    return mediaQuery.size.width > maxWebPhoneWidth;
+  }
+
+  static Widget webMobileOnlyWarning(MediaQueryData mediaQuery) {
+    final textScaler = adaptiveTextScaler(mediaQuery);
+
+    return MediaQuery(
+      data: mediaQuery.copyWith(textScaler: textScaler),
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Builder(
+          builder: (context) {
+            final cs = Theme.of(context).colorScheme;
+            return Scaffold(
+              backgroundColor: cs.surface,
+              body: SafeArea(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 420),
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 64,
+                            height: 64,
+                            decoration: BoxDecoration(
+                              color: cs.primary.withAlpha(25),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              Icons.phone_android_rounded,
+                              color: cs.primary,
+                              size: 34,
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                          Text(
+                            "افتح التطبيق من الموبايل",
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: cs.onSurface,
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            "نسخة الويب متاحة لشاشات الموبايل فقط. من فضلك افتح الرابط من هاتفك لاستخدام التطبيق.",
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: cs.onSurface.withAlpha(180),
+                              fontSize: 15,
+                              height: 1.55,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
   }
 
   static Widget wrapAppWithGlobalScale({
     required MediaQueryData mediaQuery,
     required Widget child,
+    Color? backgroundColor,
   }) {
-    return child;
+    if (!kIsWeb) return child;
+
+    final screenSize = mediaQuery.size;
+    // على الويب، نجعل التطبيق يأخذ العرض الكامل للمتصفح مع الحفاظ على مقاييس النصوص
+    final constrainedMediaQuery = mediaQuery.copyWith(
+      size: screenSize,
+      textScaler: adaptiveTextScaler(mediaQuery),
+    );
+
+    return MediaQuery(
+      data: constrainedMediaQuery,
+      child: child,
+    );
   }
 }
 
 class Responsive {
   static double rs(
-      BuildContext context,
-      double value, {
-        double? min,
-        double? max,
-      }) {
-    return AppResponsive.rs(
-      context,
-      value,
-      min: min,
-      max: max,
-    );
+    BuildContext context,
+    double value, {
+    double? min,
+    double? max,
+  }) {
+    return AppResponsive.rs(context, value, min: min, max: max);
   }
 
   static double sp(
-      BuildContext context,
-      double value, {
-        double? min,
-        double? max,
-      }) {
-    return AppResponsive.sp(
-      context,
-      value,
-      min: min,
-      max: max,
-    );
+    BuildContext context,
+    double value, {
+    double? min,
+    double? max,
+  }) {
+    return AppResponsive.sp(context, value, min: min, max: max);
   }
 }
 
 extension AppResponsiveContext on BuildContext {
-  double rs(
-      double value, {
-        double? min,
-        double? max,
-      }) {
-    return AppResponsive.rs(
-      this,
-      value,
-      min: min,
-      max: max,
-    );
+  double rs(double value, {double? min, double? max}) {
+    return AppResponsive.rs(this, value, min: min, max: max);
   }
 
-  double sp(
-      double value, {
-        double? min,
-        double? max,
-      }) {
-    return AppResponsive.sp(
-      this,
-      value,
-      min: min,
-      max: max,
-    );
+  double sp(double value, {double? min, double? max}) {
+    return AppResponsive.sp(this, value, min: min, max: max);
   }
 
   double get shortestSide {

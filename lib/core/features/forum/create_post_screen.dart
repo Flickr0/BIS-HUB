@@ -133,7 +133,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
                         borderSide: BorderSide(color: colorScheme.onSurface.withAlpha(20)),
                       ),
                       filled: true,
-                      fillColor: isDark ? colorScheme.surface : Colors.grey.withAlpha(10),
+                      fillColor: isDark ? colorScheme.surface : colorScheme.onSurface.withAlpha(10),
                       contentPadding: EdgeInsets.all(context.rs(16)),
                     ),
                     validator: InputValidators.postBody,

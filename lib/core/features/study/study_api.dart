@@ -9,13 +9,16 @@ class StudyApi {
     String token, {
     String? day,
     String? group,
+    int? studyYear,
   }) async {
+    final params = <String, dynamic>{
+      if (day != null) "day": day,
+      if (group != null) "group": group,
+      if (studyYear != null) "study_year": studyYear,
+    };
     final res = await ApiClient.dio.get(
       "/schedule",
-      queryParameters: {
-        if (day != null) "day": day,
-        if (group != null) "group": group,
-      },
+      queryParameters: params,
       options: Options(
         headers: {
           "Authorization": "Bearer $token",

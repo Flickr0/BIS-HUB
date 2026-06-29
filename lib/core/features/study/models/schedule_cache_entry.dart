@@ -15,8 +15,8 @@ class ScheduleCacheEntry {
 
   factory ScheduleCacheEntry.fromMap(Map<dynamic, dynamic> map) {
     final rawItems = (map["items"] as List? ?? const [])
-        .whereType<Map>()
-        .map((e) => ScheduleItemModel.fromJson(Map<String, dynamic>.from(e)))
+        .whereType<Map<String, dynamic>>()
+        .map((e) => ScheduleItemModel.fromJson(e))
         .toList();
     return ScheduleCacheEntry(
       updatedAt: DateTime.fromMillisecondsSinceEpoch(

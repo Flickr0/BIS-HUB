@@ -1,5 +1,6 @@
 import "package:flutter/material.dart";
 import "package:bis_alazhar/core/utils/app_responsive.dart";
+import "../theme_tokens.dart";
 
 class HomeSurfaceCard extends StatelessWidget {
   const HomeSurfaceCard({
@@ -25,13 +26,13 @@ class HomeSurfaceCard extends StatelessWidget {
     final effectivePadding = padding is EdgeInsets
         ? AppResponsive.scaleInsets(context, padding as EdgeInsets)
         : padding;
-    final effectiveRadius = context.rs(borderRadius, min: 14, max: 36);
+    final effectiveRadius = context.rs(borderRadius, min: 28, max: 44);
 
     final card = Container(
       padding: effectivePadding,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(effectiveRadius),
-        gradient: LinearGradient(
+        gradient: isDark ? AppGradients.cardGradient : LinearGradient(
           begin: Alignment.topRight,
           end: Alignment.bottomLeft,
           colors: [
@@ -41,14 +42,14 @@ class HomeSurfaceCard extends StatelessWidget {
           ],
         ),
         border: Border.all(
-          color: colorScheme.onSurface.withAlpha(isDark ? 22 : 12),
+          color: isDark ? AppColors.border : colorScheme.onSurface.withAlpha(12),
           width: isDark ? 1.2 : 0.8,
         ),
-        boxShadow: isDark ? [] : [
+        boxShadow: isDark ? AppShadows.cardShadow : [
           BoxShadow(
-            color: Colors.black.withAlpha(15),
+            color: Colors.black.withAlpha(10),
             blurRadius: 10,
-            offset: const Offset(0, 4),
+            offset: Offset(0, 4),
           ),
         ],
       ),
@@ -87,6 +88,7 @@ class HomeListMenuItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isDark = colorScheme.brightness == Brightness.dark;
     final iconCircle = context.rs(64, min: 52, max: 72);
     final arrowCircle = context.rs(54, min: 46, max: 60);
     final leadingIconSize = context.rs(32, min: 24, max: 34);
@@ -114,7 +116,7 @@ class HomeListMenuItem extends StatelessWidget {
                   end: Alignment.bottomRight,
                   colors: [
                     iconColor,
-                    Color.lerp(iconColor, Colors.black, 0.2)!,
+                    Color.lerp(iconColor, isDark ? Colors.white : Colors.black, 0.2)!,
                   ],
                 ),
               ),
@@ -129,7 +131,7 @@ class HomeListMenuItem extends StatelessWidget {
                     title,
                     textAlign: TextAlign.right,
                     style: TextStyle(
-                      color: colorScheme.onSurface,
+                      color: isDark ? AppColors.textPrimary : colorScheme.onSurface,
                       fontSize: titleSize,
                       fontWeight: FontWeight.w800,
                     ),
@@ -140,7 +142,7 @@ class HomeListMenuItem extends StatelessWidget {
                       subtitle!,
                       textAlign: TextAlign.right,
                       style: TextStyle(
-                        color: colorScheme.onSurface.withAlpha(168),
+                        color: (isDark ? AppColors.textSecondary : colorScheme.onSurface).withAlpha(168),
                         fontSize: subtitleSize,
                         fontWeight: FontWeight.w500,
                       ),
@@ -156,11 +158,11 @@ class HomeListMenuItem extends StatelessWidget {
                   height: arrowCircle,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: colorScheme.onSurface.withAlpha(15),
+                    color: (isDark ? AppColors.textPrimary : colorScheme.onSurface).withAlpha(15),
                   ),
                   child: Icon(
                     Icons.chevron_left_rounded,
-                    color: colorScheme.onSurface.withAlpha(150),
+                    color: (isDark ? AppColors.textSecondary : colorScheme.onSurface).withAlpha(150),
                     size: context.rs(32, min: 24, max: 34),
                   ),
                 ),

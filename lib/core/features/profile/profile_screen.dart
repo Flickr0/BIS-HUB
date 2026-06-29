@@ -1,4 +1,6 @@
+import "package:bis_alazhar/app/theme_tokens.dart";
 import "package:firebase_auth/firebase_auth.dart";
+import "package:flutter/foundation.dart";
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:google_sign_in/google_sign_in.dart";
@@ -54,31 +56,37 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _logout() async {
+    // 1. Clear Local Controllers/Cache
+    await context.read<ProfileController>().clearAll().catchError((_) {});
+    await context.read<NotificationsController>().clearAll().catchError((_) {});
+    await context.read<NotesController>().clearAll().catchError((_) {});
+    ForumApi.clearSubsCache();
+    NotificationsApi.clearCache();
+
+    // 2. Sign out from Firebase (works on both platforms)
     try {
-      // 1. Clear Local Controllers/Cache
-      await context.read<ProfileController>().clearAll().catchError((_) {});
-      await context.read<NotificationsController>().clearAll().catchError((_) {});
-      await context.read<NotesController>().clearAll().catchError((_) {});
-      ForumApi.clearSubsCache();
-      NotificationsApi.clearCache();
+      await FirebaseAuth.instance.signOut();
+    } catch (_) {}
 
-      // 2. Sign out from Firebase and Google
-      await FirebaseAuth.instance.signOut().catchError((_) {});
-      await GoogleSignIn.instance.signOut().catchError((_) {});
-
-      // 3. Clear Token Storage
-      await TokenStorage.clear();
-    } catch (e) {
-      debugPrint("LOGOUT ERROR: $e");
-    } finally {
-      if (!mounted) return;
-      // 4. Force navigation to login screen
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(builder: (_) => const LoginScreen()),
-        (_) => false,
-      );
+    // 3. Sign out from Google (only mobile, web uses Firebase popup)
+    if (!kIsWeb) {
+      try {
+        await GoogleSignIn.instance.signOut();
+      } catch (_) {}
     }
+
+    // 4. Clear Token Storage
+    try {
+      await TokenStorage.clear();
+    } catch (_) {}
+
+    // 5. Force navigation to login screen
+    if (!mounted) return;
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (_) => false,
+    );
   }
 
   Widget _infoCard({
@@ -92,7 +100,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final isDark = colorScheme.brightness == Brightness.dark;
     final normalizedValue = value.trim();
     final isEmpty = normalizedValue.isEmpty || normalizedValue == "-";
-    final cardRadius = context.rs(24, min: 16, max: 24);
+    final cardRadius = context.rs(AppRadius.card, min: 20, max: 34);
     final horizontalPadding = context.rs(14, min: 10, max: 14);
     final verticalPadding = context.rs(11, min: 8, max: 11);
     final iconBox = context.rs(50, min: 38, max: 50);
@@ -109,9 +117,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(cardRadius),
-        color: colorScheme.surface,
-        border: Border.all(color: colorScheme.onSurface.withAlpha(isDark ? 22 : 12)),
-        boxShadow: isDark ? [] : [
+        color: isDark ? AppColors.cardBg.withOpacity(AppColors.cardOpacity) : colorScheme.surface,
+        gradient: isDark ? AppGradients.cardGradient : null,
+        border: Border.all(color: isDark ? AppColors.border : colorScheme.onSurface.withAlpha(12)),
+        boxShadow: isDark ? AppShadows.cardShadow : [
           BoxShadow(
             color: Colors.black.withAlpha(15),
             blurRadius: 10,
@@ -127,12 +136,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: isEmpty
-                  ? colorScheme.onSurface.withAlpha(10)
+                  ? (isDark ? AppColors.textPrimary : colorScheme.onSurface).withAlpha(10)
                   : accent.withAlpha(isDark ? 35 : 20),
             ),
             child: Icon(
               icon,
-              color: isEmpty ? colorScheme.onSurface.withAlpha(120) : accent,
+              color: isEmpty ? (isDark ? AppColors.textSecondary : colorScheme.onSurface).withAlpha(120) : accent,
               size: iconSize,
             ),
           ),
@@ -143,8 +152,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
               children: [
                 Text(
                   title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: colorScheme.onSurface.withAlpha(160),
+                    color: (isDark ? AppColors.textSecondary : colorScheme.onSurface).withAlpha(160),
                     fontSize: titleSize,
                     letterSpacing: 1.2,
                     fontWeight: FontWeight.w600,
@@ -157,7 +168,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       Icon(
                         Icons.info_outline,
                         size: context.rs(14, min: 12, max: 14),
-                        color: colorScheme.onSurface.withAlpha(100),
+                        color: (isDark ? AppColors.textSecondary : colorScheme.onSurface).withAlpha(100),
                       ),
                       SizedBox(width: context.rs(6, min: 4, max: 6)),
                       Expanded(
@@ -166,7 +177,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: colorScheme.onSurface.withAlpha(120),
+                            color: (isDark ? AppColors.textSecondary : colorScheme.onSurface).withAlpha(120),
                             fontSize: context.sp(13, min: 11.5, max: 13),
                             fontWeight: FontWeight.w600,
                           ),
@@ -180,7 +191,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: colorScheme.onSurface,
+                      color: isDark ? AppColors.textPrimary : colorScheme.onSurface,
                       fontSize: valueSize,
                       fontWeight: FontWeight.w700,
                     ),
@@ -265,9 +276,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       BoxShadow(
                         color:
                             (isOwner
-                                    ? const Color(0xFFFFD66B)
-                                    : colorScheme.primary)
-                                .withAlpha(isDark ? 130 : 60),
+                                    ? AppColors.gold
+                                    : AppColors.primaryBlue)
+                                .withAlpha(isDark ? 160 : 60),
                         blurRadius: avatarGlow,
                         spreadRadius: isOwner ? 3 : 2,
                       ),
@@ -278,8 +289,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       imageUrl: avatarUrl,
                       size: avatarInnerSize,
                       initials: name.isEmpty ? "?" : name[0],
-                      backgroundColor: colorScheme.surface,
-                      borderColor: colorScheme.surface,
+                      backgroundColor: isDark ? AppColors.cardBg : colorScheme.surface,
+                      borderColor: isOwner ? AppColors.gold : AppColors.primaryBlue,
                       borderWidth: context.rs(3, min: 2, max: 3),
                       iconSize: context.rs(42, min: 28, max: 42),
                     ),
@@ -297,7 +308,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         gradient: const LinearGradient(
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
-                          colors: [Color(0xFFFFF1A8), Color(0xFFFFB423)],
+                          colors: [Color(0xFFFFF1A8), AppColors.gold],
                         ),
                         border: Border.all(
                           color: const Color(0xFF352300),
@@ -305,7 +316,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: const Color(0xFFFFC64D).withAlpha(150),
+                            color: AppColors.gold.withAlpha(150),
                             blurRadius: context.rs(12, min: 8, max: 12),
                             spreadRadius: context.rs(
                               0.8,
@@ -330,9 +341,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     height: statusSize,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: const Color(0xFF1ED760),
+                      color: AppColors.success,
                       border: Border.all(
-                        color: colorScheme.surface,
+                        color: isDark ? AppColors.cardBg : colorScheme.surface,
                         width: context.rs(3, min: 2, max: 3),
                       ),
                     ),
@@ -426,6 +437,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
             emptyLabel: "Add a short bio",
           ),
           _infoCard(
+            icon: Icons.class_outlined,
+            accent: const Color(0xFF7B5CFF),
+            title: "الفرقة الدراسية",
+            value: me["study_year"] != null && me["study_group"] != null
+                ? "الفرقة ${me["study_year"]} - Group ${me["study_group"]}"
+                : "الفرقة 1 - Group A",
+            emptyLabel: "Not set",
+          ),
+          _infoCard(
             icon: Icons.phone_android_rounded,
             accent: const Color(0xFF6B2EE5),
             title: "الهاتف",
@@ -449,39 +469,36 @@ class _ProfileScreenState extends State<ProfileScreen> {
           SizedBox(
             width: double.infinity,
             height: context.rs(50, min: 44, max: 50),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 1),
-              child: OutlinedButton.icon(
-                onPressed: () {
-                  HapticFeedback.lightImpact();
-                  _logout();
-                },
-                icon: Icon(
-                  Icons.logout_outlined,
-                  color: isDark ? const Color(0xFFFF8A8A) : Colors.red.shade700,
-                  size: context.rs(22, min: 18, max: 22),
+            child: OutlinedButton.icon(
+              onPressed: () {
+                HapticFeedback.lightImpact();
+                _logout();
+              },
+              icon: Icon(
+                Icons.logout_outlined,
+                color: isDark ? AppColors.danger : Colors.red.shade700,
+                size: context.rs(22, min: 18, max: 22),
+              ),
+              label: Text(
+                "تسجيل خروج",
+                style: TextStyle(
+                  color: isDark ? AppColors.textPrimary : Colors.red.shade700,
+                  fontSize: context.sp(15, min: 13, max: 15),
+                  fontWeight: FontWeight.w800,
                 ),
-                label: Text(
-                  "تسجيل خروج",
-                  style: TextStyle(
-                    color: isDark ? const Color(0xFFFFD3D3) : Colors.red.shade700,
-                    fontSize: context.sp(15, min: 13, max: 15),
-                    fontWeight: FontWeight.w800,
-                  ),
+              ),
+              style: OutlinedButton.styleFrom(
+                side: BorderSide(
+                  color: isDark 
+                      ? AppColors.danger.withAlpha(120)
+                      : Colors.red.shade700.withAlpha(80)
                 ),
-                style: OutlinedButton.styleFrom(
-                  side: BorderSide(
-                    color: isDark 
-                        ? const Color(0xFFFF6B6B).withAlpha(120)
-                        : Colors.red.shade700.withAlpha(80)
-                  ),
-                  backgroundColor: isDark 
-                      ? const Color(0xFF2A0F15).withAlpha(160)
-                      : Colors.red.shade50.withAlpha(120),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(
-                      context.rs(20, min: 18, max: 20),
-                    ),
+                backgroundColor: isDark 
+                    ? const Color(0xFF2A0F15).withAlpha(160)
+                    : Colors.red.shade50.withAlpha(120),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(
+                    context.rs(AppRadius.card, min: 20, max: 34),
                   ),
                 ),
               ),
@@ -508,9 +525,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ? null
           : Padding(
               padding: const EdgeInsets.only(bottom: 92),
-              child: FloatingActionButton(
+              child: FloatingActionButton.extended(
                 backgroundColor: colorScheme.primary,
                 foregroundColor: Colors.white,
+                elevation: isDark ? 0 : 4,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(context.rs(AppRadius.button, min: 14, max: 18)),
+               ),
+                icon: Icon(Icons.edit_outlined, size: 20, color: Colors.white),
+                label: Text(
+                  "تعديل",
+                  style: TextStyle(
+                    fontSize: context.sp(14, min: 12, max: 14),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
                 onPressed: () async {
                   HapticFeedback.lightImpact();
                   final updated = await Navigator.push(
@@ -531,13 +560,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     );
                   }
                 },
-                child: const Icon(Icons.edit_outlined),
               ),
             ),
       body: Stack(
         children: [
           const AuroraBackground(),
-          SafeArea(child: content),
+          SafeArea(
+            child: content,
+          ),
         ],
       ),
     );

@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "163630425497-34anu8kj5tjatan4cle17gtm7ki98v1t.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.bis_alazhar",
+            "certificate_hash": "d41af04c3a305a161e6abd65bbf8b2353f3a4835"
+          }
+        },
+        {
           "client_id": "163630425497-mjcbbq8dovagl0rjj55j0c26sd5f0e5o.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {

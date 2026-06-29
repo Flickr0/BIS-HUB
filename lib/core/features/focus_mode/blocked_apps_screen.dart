@@ -183,7 +183,7 @@ class _BlockedAppsScreenState extends State<BlockedAppsScreen> {
       ),
       child: Row(
         children: [
-          const Icon(Icons.lock_outline, color: Color(0xFFFFA227)),
+          Icon(Icons.lock_outline, color: colorScheme.primary),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -253,8 +253,8 @@ class _AppTile extends StatelessWidget {
           Switch.adaptive(
             value: enabled,
             onChanged: onChanged,
-            activeThumbColor: const Color(0xFFFFA227),
-            activeTrackColor: const Color(0xFFFFA227).withAlpha(90),
+            activeThumbColor: colorScheme.primary,
+            activeTrackColor: colorScheme.primary.withAlpha(90),
           ),
         ],
       ),

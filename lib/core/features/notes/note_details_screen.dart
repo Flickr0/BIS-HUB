@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import 'package:bis_alazhar/app/widgets/aurora_background.dart';
 import 'package:bis_alazhar/app/widgets/home_list_items.dart';
+import "package:bis_alazhar/core/utils/app_responsive.dart";
 import "order_note_screen.dart";
 
 class NoteDetailsScreen extends StatelessWidget {
@@ -21,9 +22,7 @@ class NoteDetailsScreen extends StatelessWidget {
 
     return Scaffold(
       extendBodyBehindAppBar: true,
-      appBar: AppBar(
-        title: Text(subject),
-      ),
+      appBar: AppBar(title: Text(subject)),
       body: Stack(
         children: [
           const AuroraBackground(),
@@ -31,7 +30,11 @@ class NoteDetailsScreen extends StatelessWidget {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 return SingleChildScrollView(
-                  padding: const EdgeInsets.all(16),
+                  padding: AppResponsive.pageInsets(
+                    context,
+                    top: 16,
+                    bottom: 16,
+                  ),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
                       minHeight: constraints.maxHeight,
@@ -40,19 +43,25 @@ class NoteDetailsScreen extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const SizedBox(height: kToolbarHeight + 20),
+                          SizedBox(
+                            height: context.rs(
+                              kToolbarHeight + 20,
+                              min: kToolbarHeight + 12,
+                              max: kToolbarHeight + 20,
+                            ),
+                          ),
                           _InfoCard(
                             icon: Icons.person_outline,
                             title: "الدكتور",
                             value: doctor,
                           ),
-                          const SizedBox(height: 12),
+                          SizedBox(height: context.rs(12, min: 8, max: 12)),
                           _InfoCard(
                             icon: Icons.monetization_on_outlined,
                             title: "السعر",
                             value: "$price جنيه",
                           ),
-                          const SizedBox(height: 12),
+                          SizedBox(height: context.rs(12, min: 8, max: 12)),
                           _InfoCard(
                             icon: soldOut
                                 ? Icons.block
@@ -62,13 +71,13 @@ class NoteDetailsScreen extends StatelessWidget {
                                 ? "غير متاحة (نفدت الكمية)"
                                 : "متاحة للحجز",
                             color: soldOut
-                                ? Colors.red.shade300
-                                : Colors.green.shade300,
+                                ? colorScheme.error
+                                : colorScheme.primary,
                           ),
                           const Spacer(),
                           SizedBox(
                             width: double.infinity,
-                            height: 52,
+                            height: context.rs(52, min: 48, max: 52),
                             child: FilledButton.icon(
                               icon: const Icon(Icons.shopping_cart_checkout),
                               onPressed: soldOut
@@ -95,14 +104,15 @@ class NoteDetailsScreen extends StatelessWidget {
                               style: FilledButton.styleFrom(
                                 backgroundColor: colorScheme.primary,
                                 foregroundColor: Colors.white,
-                                disabledBackgroundColor: colorScheme.onSurface.withAlpha(20),
+                                disabledBackgroundColor: colorScheme.onSurface
+                                    .withAlpha(20),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                               ),
                             ),
                           ),
-                          const SizedBox(height: 16),
+                          SizedBox(height: context.rs(16, min: 10, max: 16)),
                         ],
                       ),
                     ),
@@ -134,6 +144,8 @@ class _InfoCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final finalColor = color ?? colorScheme.onSurface;
+    final iconOuterSize = context.rs(58, min: 48, max: 58);
+    final iconInnerSize = context.rs(50, min: 42, max: 50);
     return HomeSurfaceCard(
       borderRadius: 20,
       child: Directionality(
@@ -141,25 +153,29 @@ class _InfoCard extends StatelessWidget {
         child: Row(
           children: [
             Container(
-              width: 58,
-              height: 58,
+              width: iconOuterSize,
+              height: iconOuterSize,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: colorScheme.surface,
               ),
               child: Center(
                 child: Container(
-                  width: 50,
-                  height: 50,
+                  width: iconInnerSize,
+                  height: iconInnerSize,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: finalColor.withAlpha(20),
                   ),
-                  child: Icon(icon, color: finalColor, size: 26),
+                  child: Icon(
+                    icon,
+                    color: finalColor,
+                    size: context.rs(26, min: 22, max: 26),
+                  ),
                 ),
               ),
             ),
-            const SizedBox(width: 12),
+            SizedBox(width: context.rs(12, min: 8, max: 12)),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
@@ -169,16 +185,18 @@ class _InfoCard extends StatelessWidget {
                     textAlign: TextAlign.right,
                     style: TextStyle(
                       color: colorScheme.onSurface.withAlpha(176),
-                      fontSize: 13,
+                      fontSize: context.sp(13, min: 11, max: 13),
                     ),
                   ),
-                  const SizedBox(height: 3),
+                  SizedBox(height: context.rs(3, min: 2, max: 3)),
                   Text(
                     value,
                     textAlign: TextAlign.right,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: finalColor,
-                      fontSize: 16,
+                      fontSize: context.sp(16, min: 13, max: 16),
                       fontWeight: FontWeight.w700,
                     ),
                   ),

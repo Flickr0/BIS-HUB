@@ -1,0 +1,1 @@
+void setWebProgress(double value) {}

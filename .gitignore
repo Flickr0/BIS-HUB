@@ -49,3 +49,5 @@ app.*.map.json
 # Node / Admin Dashboard
 # WHY: prevent massive dependency trees from degrading git and IDE performance.
 admin-dashboard/node_modules/
+.vercel
+.env*

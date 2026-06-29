@@ -17,44 +17,65 @@ class DashboardTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final isDark = cs.brightness == Brightness.dark;
 
     return Container(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
-        gradient: const LinearGradient(
-          begin: Alignment.topRight,
-          end: Alignment.bottomLeft,
-          colors: [Color(0xFF152750), Color(0xFF122342)],
+        borderRadius: BorderRadius.circular(20),
+        color: cs.surface.withAlpha(isDark ? 200 : 240),
+        border: Border.all(
+          color: isDark ? cs.onSurface.withAlpha(20) : cs.outlineVariant,
         ),
-        border: Border.all(color: Colors.white.withAlpha(26)),
+        boxShadow: [
+          BoxShadow(
+            color: cs.primary.withAlpha(10),
+            blurRadius: 8,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(20),
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.all(10),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
+                // Modern outlined icon circle
                 Container(
                   width: 58,
                   height: 58,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: cs.primary.withAlpha(51),
+                    border: Border.all(
+                      color: cs.primary.withAlpha(160),
+                      width: 1.8,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: cs.primary.withAlpha(25),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
                   ),
-                  child: Icon(icon, size: 30, color: cs.primary),
+                  child: Icon(
+                    icon,
+                    size: 28,
+                    color: cs.primary,
+                  ),
                 ),
                 const SizedBox(height: 10),
                 Text(
                   title,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w800,
-                    color: Colors.white,
+                    color: cs.onSurface,
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -63,7 +84,7 @@ class DashboardTile extends StatelessWidget {
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 12,
-                    color: Colors.white.withAlpha(166),
+                    color: cs.onSurface.withAlpha(166),
                   ),
                 ),
               ],

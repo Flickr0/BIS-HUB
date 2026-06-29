@@ -59,6 +59,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   String _avatar = "male";
   String? _college;
   bool _hidePrivateInfo = false;
+  int _studyYear = 1;
+  String _studyGroup = "A";
 
   @override
   void initState() {
@@ -90,6 +92,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         idToken: widget.idToken,
         universityId: _usernameController.text.trim(),
         college: _college!,
+        studyYear: _studyYear,
+        studyGroup: _studyGroup,
         name: _nameController.text.trim(),
         phone: _mobileController.text.trim(),
         hidePrivateInfo: _hidePrivateInfo,
@@ -104,6 +108,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       debugPrint("ONBOARDING: Backend JWT generated and stored.");
       await TokenStorage.saveToken(token);
       await TokenStorage.saveUniversityId(_usernameController.text.trim());
+
+      // 🆕 Save study_year & study_group from onboarding
+      await TokenStorage.saveStudyYear(_studyYear);
+      await TokenStorage.saveStudyGroup(_studyGroup);
 
       if (!mounted) return;
       Navigator.pushAndRemoveUntil(
@@ -145,7 +153,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           borderSide: BorderSide(color: colorScheme.onSurface.withAlpha(20)),
         ),
         filled: true,
-        fillColor: isDark ? colorScheme.surface : Colors.grey.withAlpha(10),
+        fillColor: isDark ? colorScheme.surface : colorScheme.onSurface.withAlpha(10),
       );
     }
 
@@ -258,6 +266,58 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                                 .toList(),
                             onChanged: (v) => setState(() => _college = v),
                             validator: InputValidators.collegeRequired,
+                          ),
+                          const SizedBox(height: 12),
+                          // 🆕 الفرقة الدراسية
+                          DropdownButtonFormField<int>(
+                            value: _studyYear,
+                            decoration: inputDecoration(
+                              "الفرقة الدراسية",
+                              icon: Icons.class_outlined,
+                            ),
+                            dropdownColor: colorScheme.surface,
+                            iconEnabledColor: colorScheme.onSurface,
+                            style: TextStyle(color: colorScheme.onSurface),
+                            items: [1, 2, 3, 4]
+                                .map(
+                                  (year) => DropdownMenuItem<int>(
+                                    value: year,
+                                    child: Text(
+                                      "الفرقة $year",
+                                      style:
+                                          TextStyle(color: colorScheme.onSurface),
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (v) => setState(() => _studyYear = v!),
+                            validator: (v) => v == null ? "اختر الفرقة" : null,
+                          ),
+                          const SizedBox(height: 12),
+                          // 🆕 الشعبة (Group)
+                          DropdownButtonFormField<String>(
+                            value: _studyGroup,
+                            decoration: inputDecoration(
+                              "الشعبة (Group)",
+                              icon: Icons.group_outlined,
+                            ),
+                            dropdownColor: colorScheme.surface,
+                            iconEnabledColor: colorScheme.onSurface,
+                            style: TextStyle(color: colorScheme.onSurface),
+                            items: ["A", "B", "C", "D"]
+                                .map(
+                                  (g) => DropdownMenuItem<String>(
+                                    value: g,
+                                    child: Text(
+                                      "Group $g",
+                                      style:
+                                          TextStyle(color: colorScheme.onSurface),
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (v) => setState(() => _studyGroup = v!),
+                            validator: (v) => v == null ? "اختر الشعبة" : null,
                           ),
                           const SizedBox(height: 12),
                           TextFormField(

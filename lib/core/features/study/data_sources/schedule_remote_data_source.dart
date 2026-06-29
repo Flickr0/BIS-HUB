@@ -16,27 +16,29 @@ class ScheduleRemoteDataSource {
     required String token,
     required String day,
     required String group,
+    int? studyYear,
   }) async {
-    final res = await StudyApi.getSchedule(token, day: day, group: group);
+    final res = await StudyApi.getSchedule(token, day: day, group: group, studyYear: studyYear);
     return (res["items"] as List? ?? const [])
-        .whereType<Map>()
-        .map((e) => ScheduleItemModel.fromJson(Map<String, dynamic>.from(e)))
+        .whereType<Map<String, dynamic>>()
+        .map((e) => ScheduleItemModel.fromJson(e))
         .toList();
   }
 
   Future<List<ScheduleItemModel>> fetchFullSchedule({
     required String token,
     required String group,
+    int? studyYear,
   }) async {
     final responses = await Future.wait(
-      days.map((day) => StudyApi.getSchedule(token, day: day, group: group)),
+      days.map((day) => StudyApi.getSchedule(token, day: day, group: group, studyYear: studyYear)),
     );
 
     final items = <ScheduleItemModel>[];
     for (var i = 0; i < responses.length; i++) {
       final day = days[i];
       final list = (responses[i]["items"] as List? ?? const [])
-          .whereType<Map>()
+          .whereType<Map<String, dynamic>>()
           .map((e) {
             final mapped = Map<String, dynamic>.from(e);
             final existingDay = mapped["day"]?.toString().trim();

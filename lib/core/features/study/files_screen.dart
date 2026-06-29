@@ -59,11 +59,11 @@ class _FilesScreenState extends State<FilesScreen> {
     if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            backgroundColor: Color(0xFF122342),
+          SnackBar(
+            backgroundColor: Theme.of(context).colorScheme.surface,
             content: Text(
               "مش قادر أفتح الرابط",
-              style: TextStyle(color: Colors.white),
+              style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
             ),
           ),
         );
@@ -73,9 +73,11 @@ class _FilesScreenState extends State<FilesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
     Widget content;
     if (_loading) {
-      content = Center(child: CircularProgressIndicator(color: Theme.of(context).colorScheme.primary));
+      content = Center(child: CircularProgressIndicator(color: colorScheme.primary));
     } else if (_error != null) {
       content = Center(
         child: Padding(
@@ -83,20 +85,20 @@ class _FilesScreenState extends State<FilesScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.cloud_off, size: 56, color: Colors.white.withAlpha(179)),
+              Icon(Icons.cloud_off, size: 56, color: colorScheme.onSurface.withAlpha(179)),
               const SizedBox(height: 10),
               Text(
                 _error!,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: Colors.white.withAlpha(204),
+                  color: colorScheme.onSurface.withAlpha(204),
                   fontWeight: FontWeight.w700,
                 ),
               ),
               const SizedBox(height: 14),
               OutlinedButton(
                 onPressed: _load,
-                style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: BorderSide(color: Colors.white.withAlpha(128))),
+                style: OutlinedButton.styleFrom(foregroundColor: colorScheme.onSurface, side: BorderSide(color: colorScheme.onSurface.withAlpha(128))),
                 child: const Text("إعادة المحاولة"),
               ),
             ],
@@ -108,9 +110,9 @@ class _FilesScreenState extends State<FilesScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.folder_off_outlined, size: 60, color: Colors.white.withAlpha(179)),
+            Icon(Icons.folder_off_outlined, size: 60, color: colorScheme.onSurface.withAlpha(179)),
             const SizedBox(height: 10),
-            Text("مفيش ملفات لسه", style: TextStyle(color: Colors.white.withAlpha(204))),
+            Text("مفيش ملفات لسه", style: TextStyle(color: colorScheme.onSurface.withAlpha(204))),
           ],
         ),
       );
@@ -132,8 +134,8 @@ class _FilesScreenState extends State<FilesScreen> {
           return HomeListMenuItem(
             title: title,
             subtitle: "افتح الملف أو حمله",
-            icon: Icons.description_outlined,
-            iconColor: const Color(0xFF37318B),
+            icon: Icons.insert_drive_file_outlined,
+            iconColor: colorScheme.primary,
             onTap: () {
               HapticFeedback.lightImpact();
               _openUrl(url);
@@ -143,11 +145,11 @@ class _FilesScreenState extends State<FilesScreen> {
               height: context.rs(54),
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: Colors.white.withAlpha(15),
+                color: colorScheme.onSurface.withAlpha(15),
               ),
               child: Icon(
                 Icons.download_outlined,
-                color: const Color(0xFFA6BCD9),
+                color: colorScheme.onSurface.withAlpha(180),
                 size: context.rs(24),
               ),
             ),
@@ -159,7 +161,8 @@ class _FilesScreenState extends State<FilesScreen> {
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: AppBar(
-        title: Text(widget.subjectName),
+        title: Text(widget.subjectName, style: TextStyle(color: colorScheme.onSurface)),
+        iconTheme: IconThemeData(color: colorScheme.onSurface),
       ),
       body: Stack(
         children: [

@@ -1,12 +1,13 @@
 import api from "./axios";
 
 // جلب الجدول
-export const getSchedule = (day, group, college) => {
+export const getSchedule = (day, group, college, studyYear) => {
   return api.get("/schedule", {
     params: {
       day,
       group,
       college,
+      study_year: studyYear,
     },
   });
 };

@@ -1,3 +1,4 @@
+import "package:bis_alazhar/app/theme_tokens.dart";
 import "dart:async";
 
 import "package:flutter/material.dart";
@@ -90,13 +91,16 @@ class _PopupMessageHostState extends State<PopupMessageHost> {
     final navigatorContext = widget.navigatorKey.currentContext;
     if (navigatorContext == null) return Future.value();
 
+    final isDark = navigatorContext != null && Theme.of(navigatorContext).brightness == Brightness.dark;
+
     return showGeneralDialog<void>(
-      context: navigatorContext,
+      context: navigatorContext!,
       barrierDismissible: false,
       barrierLabel: "Popup Message",
-      barrierColor: Colors.black.withAlpha(150),
+      barrierColor: Colors.black.withAlpha(isDark ? 200 : 150),
       transitionDuration: const Duration(milliseconds: 240),
       pageBuilder: (dialogContext, _, __) {
+        final colorScheme = Theme.of(dialogContext).colorScheme;
         return Center(
           child: Material(
             color: Colors.transparent,
@@ -109,13 +113,14 @@ class _PopupMessageHostState extends State<PopupMessageHost> {
               margin: const EdgeInsets.symmetric(horizontal: 24),
               padding: const EdgeInsets.fromLTRB(22, 22, 22, 16),
               decoration: BoxDecoration(
-                color: const Color(0xFFFCFCFD),
-                borderRadius: BorderRadius.circular(18),
-                boxShadow: const [
+                color: colorScheme.surface,
+                borderRadius: BorderRadius.circular(AppRadius.card),
+                border: Border.all(color: isDark ? AppColors.border : Colors.transparent),
+                boxShadow: isDark ? AppShadows.cardShadow : [
                   BoxShadow(
-                    color: Color(0x66000000),
+                    color: Colors.black.withAlpha(102),
                     blurRadius: 28,
-                    offset: Offset(0, 16),
+                    offset: const Offset(0, 16),
                   ),
                 ],
               ),
@@ -125,17 +130,17 @@ class _PopupMessageHostState extends State<PopupMessageHost> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.info_rounded,
-                      color: Color(0xFF0B5FFF),
+                      color: colorScheme.primary,
                       size: 38,
                     ),
                     const SizedBox(height: 14),
-                    const Text(
+                    Text(
                       "رسالة مهمة",
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: Color(0xFF101828),
+                        color: colorScheme.onSurface,
                         fontSize: 19,
                         fontWeight: FontWeight.w800,
                       ),
@@ -144,8 +149,8 @@ class _PopupMessageHostState extends State<PopupMessageHost> {
                     Text(
                       text,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: Color(0xFF344054),
+                      style: TextStyle(
+                        color: colorScheme.onSurface.withAlpha(200),
                         height: 1.45,
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
@@ -163,7 +168,7 @@ class _PopupMessageHostState extends State<PopupMessageHost> {
                           );
                         },
                         style: TextButton.styleFrom(
-                          foregroundColor: const Color(0xFF0B5FFF),
+                          foregroundColor: colorScheme.primary,
                           textStyle: const TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w800,
@@ -174,31 +179,38 @@ class _PopupMessageHostState extends State<PopupMessageHost> {
                       ),
                     ],
                     const SizedBox(height: 20),
-                    FilledButton(
-                      onPressed: () async {
-                        try {
-                          if (id != null) {
-                            await dialogContext
-                                .read<PopupMessagesController>()
-                                .markRead(messageId: id);
-                          }
-                        } finally {
-                          if (dialogContext.mounted) {
-                            Navigator.of(dialogContext).pop();
-                          }
-                        }
-                      },
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF0B5FFF),
-                        foregroundColor: Colors.white,
-                        minimumSize: const Size.fromHeight(46),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
+                    Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(AppRadius.button),
+                        gradient: isDark ? AppGradients.blueButton : null,
                       ),
-                      child: const Text(
-                        "OK",
-                        style: TextStyle(fontWeight: FontWeight.w800),
+                      child: FilledButton(
+                        onPressed: () async {
+                          try {
+                            if (id != null) {
+                              await dialogContext
+                                  .read<PopupMessagesController>()
+                                  .markRead(messageId: id);
+                            }
+                          } finally {
+                            if (dialogContext.mounted) {
+                              Navigator.of(dialogContext).pop();
+                            }
+                          }
+                        },
+                        style: FilledButton.styleFrom(
+                          backgroundColor: colorScheme.primary,
+                          foregroundColor: Colors.white,
+                          shadowColor: Colors.transparent,
+                          minimumSize: const Size.fromHeight(46),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(AppRadius.button),
+                          ),
+                        ),
+                        child: const Text(
+                          "OK",
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
                       ),
                     ),
                   ],

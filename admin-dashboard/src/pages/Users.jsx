@@ -77,6 +77,9 @@ export default function Users() {
               <th>ID</th>
               <th>University ID</th>
               <th>Name</th>
+              <th>College</th>
+              <th>Year</th>
+              <th>Group</th>
               <th>Role</th>
               <th>Action</th>
             </tr>
@@ -88,6 +91,9 @@ export default function Users() {
                 <td>{u.id}</td>
                 <td>{u.university_id}</td>
                 <td className="font-semibold text-slate-800">{u.name}</td>
+                <td>{u.college || "-"}</td>
+                <td>{u.study_year || 1}</td>
+                <td>{u.study_group || "A"}</td>
                 <td>
                   {u.is_owner ? (
                     <span className="badge border-amber-300 bg-amber-100 text-amber-800">
@@ -127,7 +133,7 @@ export default function Users() {
 
             {users.length === 0 && (
               <tr>
-                <td colSpan="5" className="px-4 py-8 text-center text-slate-500">
+                <td colSpan="8" className="px-4 py-8 text-center text-slate-500">
                   No users found
                 </td>
               </tr>

@@ -24,21 +24,24 @@ class ScheduleRepositoryImpl implements ScheduleRepository {
   @override
   Future<ScheduleCacheEntry?> getCachedSchedule({
     required String scope,
+    required int studyYear,
     required String day,
     required String group,
   }) {
-    return _local.getDaySchedule(scope: scope, day: day, group: group);
+    return _local.getDaySchedule(scope: scope, studyYear: studyYear, day: day, group: group);
   }
 
   @override
   Future<ScheduleSyncResult> syncSchedule({
     required String token,
     required String scope,
+    required int studyYear,
     required String day,
     required String group,
   }) async {
     final cached = await getCachedSchedule(
       scope: scope,
+      studyYear: studyYear,
       day: day,
       group: group,
     );
@@ -48,6 +51,7 @@ class ScheduleRepositoryImpl implements ScheduleRepository {
       token: token,
       day: day,
       group: group,
+      studyYear: studyYear,
     );
 
     final diff = _buildDiff(
@@ -58,6 +62,7 @@ class ScheduleRepositoryImpl implements ScheduleRepository {
     if (diff.hasChanges || expired) {
       await _local.saveDaySchedule(
         scope: scope,
+        studyYear: studyYear,
         day: day,
         group: group,
         entry: ScheduleCacheEntry(
@@ -82,20 +87,23 @@ class ScheduleRepositoryImpl implements ScheduleRepository {
   @override
   Future<ScheduleCacheEntry?> getCachedFullSchedule({
     required String scope,
+    required int studyYear,
     required String group,
   }) {
-    return _local.getFullSchedule(scope: scope, group: group);
+    return _local.getFullSchedule(scope: scope, studyYear: studyYear, group: group);
   }
 
   @override
   Future<ScheduleSyncResult> syncFullSchedule({
     required String token,
     required String scope,
+    required int studyYear,
     required String group,
   }) async {
     final synced = await _syncFullAndSnapshot(
       token: token,
       scope: scope,
+      studyYear: studyYear,
       group: group,
     );
     return ScheduleSyncResult(
@@ -108,18 +116,20 @@ class ScheduleRepositoryImpl implements ScheduleRepository {
   @override
   Future<HomeScheduleSnapshotModel?> getCachedHomeSnapshot({
     required String scope,
+    required int studyYear,
     required String group,
   }) async {
-    final cached = await _local.getHomeSnapshot(scope: scope, group: group);
+    final cached = await _local.getHomeSnapshot(scope: scope, studyYear: studyYear, group: group);
     return cached?.snapshot;
   }
 
   @override
   Future<HomeSnapshotReadResult> readHomeSnapshot({
     required String scope,
+    required int studyYear,
     required String group,
   }) async {
-    final cachedFull = await _local.getFullSchedule(scope: scope, group: group);
+    final cachedFull = await _local.getFullSchedule(scope: scope, studyYear: studyYear, group: group);
     if (cachedFull != null) {
       var rebuiltFromFull = _buildHomeSnapshot(
         cachedFull.items.map((e) => e.toJson()).toList(),
@@ -127,6 +137,7 @@ class ScheduleRepositoryImpl implements ScheduleRepository {
       if (!rebuiltFromFull.hasAnyData) {
         final todayDayCache = await _local.getDaySchedule(
           scope: scope,
+          studyYear: studyYear,
           day: _weekdayKey(DateTime.now().weekday),
           group: group,
         );
@@ -141,12 +152,14 @@ class ScheduleRepositoryImpl implements ScheduleRepository {
       }
       final cachedSnapshot = await _local.getHomeSnapshot(
         scope: scope,
+        studyYear: studyYear,
         group: group,
       );
       if (cachedSnapshot == null ||
           !cachedSnapshot.snapshot.isEquivalent(rebuiltFromFull)) {
         await _local.saveHomeSnapshot(
           scope: scope,
+          studyYear: studyYear,
           group: group,
           entry: HomeScheduleSnapshotCacheEntry(
             updatedAt: DateTime.now(),
@@ -163,6 +176,7 @@ class ScheduleRepositoryImpl implements ScheduleRepository {
 
     final todayDayCache = await _local.getDaySchedule(
       scope: scope,
+      studyYear: studyYear,
       day: _weekdayKey(DateTime.now().weekday),
       group: group,
     );
@@ -172,12 +186,14 @@ class ScheduleRepositoryImpl implements ScheduleRepository {
       );
       final cachedSnapshot = await _local.getHomeSnapshot(
         scope: scope,
+        studyYear: studyYear,
         group: group,
       );
       if (cachedSnapshot == null ||
           !cachedSnapshot.snapshot.isEquivalent(rebuiltFromDay)) {
         await _local.saveHomeSnapshot(
           scope: scope,
+          studyYear: studyYear,
           group: group,
           entry: HomeScheduleSnapshotCacheEntry(
             updatedAt: DateTime.now(),
@@ -194,6 +210,7 @@ class ScheduleRepositoryImpl implements ScheduleRepository {
 
     final cachedSnapshot = await _local.getHomeSnapshot(
       scope: scope,
+      studyYear: studyYear,
       group: group,
     );
     if (cachedSnapshot != null) {
@@ -214,10 +231,11 @@ class ScheduleRepositoryImpl implements ScheduleRepository {
   @override
   Stream<HomeScheduleSnapshotModel?> watchHomeSnapshot({
     required String scope,
+    required int studyYear,
     required String group,
   }) {
     return _local
-        .watchHomeSnapshot(scope: scope, group: group)
+        .watchHomeSnapshot(scope: scope, studyYear: studyYear, group: group)
         .map((entry) => entry?.snapshot)
         .distinct((a, b) {
           if (a == null && b == null) return true;
@@ -230,11 +248,13 @@ class ScheduleRepositoryImpl implements ScheduleRepository {
   Future<HomeScheduleSyncResult> syncHomeSnapshot({
     required String token,
     required String scope,
+    required int studyYear,
     required String group,
   }) async {
     final synced = await _syncFullAndSnapshot(
       token: token,
       scope: scope,
+      studyYear: studyYear,
       group: group,
     );
 
@@ -252,21 +272,24 @@ class ScheduleRepositoryImpl implements ScheduleRepository {
   Future<HomeScheduleSyncResult> syncHomeSnapshotIfNeeded({
     required String token,
     required String scope,
+    required int studyYear,
     required String group,
     bool forceRefresh = false,
   }) async {
     if (!forceRefresh) {
       final cachedSnapshot = await _local.getHomeSnapshot(
         scope: scope,
+        studyYear: studyYear,
         group: group,
       );
       if (cachedSnapshot != null && !cachedSnapshot.isExpired(cacheTtl)) {
         if (!cachedSnapshot.snapshot.hasAnyData) {
-          return syncHomeSnapshot(token: token, scope: scope, group: group);
+          return syncHomeSnapshot(token: token, scope: scope, studyYear: studyYear, group: group);
         }
 
         final cachedFull = await _local.getFullSchedule(
           scope: scope,
+          studyYear: studyYear,
           group: group,
         );
         if (cachedFull != null && !cachedFull.isExpired(cacheTtl)) {
@@ -276,6 +299,7 @@ class ScheduleRepositoryImpl implements ScheduleRepository {
           if (!rebuiltSnapshot.hasAnyData) {
             final todayDayCache = await _local.getDaySchedule(
               scope: scope,
+              studyYear: studyYear,
               day: _weekdayKey(DateTime.now().weekday),
               group: group,
             );
@@ -291,6 +315,7 @@ class ScheduleRepositoryImpl implements ScheduleRepository {
           if (!cachedSnapshot.snapshot.isEquivalent(rebuiltSnapshot)) {
             await _local.saveHomeSnapshot(
               scope: scope,
+              studyYear: studyYear,
               group: group,
               entry: HomeScheduleSnapshotCacheEntry(
                 updatedAt: DateTime.now(),
@@ -319,6 +344,7 @@ class ScheduleRepositoryImpl implements ScheduleRepository {
 
         final todayDayCache = await _local.getDaySchedule(
           scope: scope,
+          studyYear: studyYear,
           day: _weekdayKey(DateTime.now().weekday),
           group: group,
         );
@@ -329,6 +355,7 @@ class ScheduleRepositoryImpl implements ScheduleRepository {
           if (!cachedSnapshot.snapshot.isEquivalent(rebuiltSnapshot)) {
             await _local.saveHomeSnapshot(
               scope: scope,
+              studyYear: studyYear,
               group: group,
               entry: HomeScheduleSnapshotCacheEntry(
                 updatedAt: DateTime.now(),
@@ -356,21 +383,23 @@ class ScheduleRepositoryImpl implements ScheduleRepository {
         }
 
         if (cachedFull == null || cachedFull.isExpired(cacheTtl)) {
-          return syncHomeSnapshot(token: token, scope: scope, group: group);
+          return syncHomeSnapshot(token: token, scope: scope, studyYear: studyYear, group: group);
         }
       }
     }
-    return syncHomeSnapshot(token: token, scope: scope, group: group);
+    return syncHomeSnapshot(token: token, scope: scope, studyYear: studyYear, group: group);
   }
 
   Future<_FullAndSnapshotSyncResult> _syncFullAndSnapshot({
     required String token,
     required String scope,
+    required int studyYear,
     required String group,
   }) async {
-    final cachedFull = await _local.getFullSchedule(scope: scope, group: group);
+    final cachedFull = await _local.getFullSchedule(scope: scope, studyYear: studyYear, group: group);
     final cachedSnapshot = await _local.getHomeSnapshot(
       scope: scope,
+      studyYear: studyYear,
       group: group,
     );
     final fullExpired = cachedFull == null || cachedFull.isExpired(cacheTtl);
@@ -380,6 +409,7 @@ class ScheduleRepositoryImpl implements ScheduleRepository {
     final remoteItems = await _remote.fetchFullSchedule(
       token: token,
       group: group,
+      studyYear: studyYear,
     );
     final diff = _buildDiff(
       cachedItems: cachedFull?.items ?? const [],
@@ -389,6 +419,7 @@ class ScheduleRepositoryImpl implements ScheduleRepository {
     if (diff.hasChanges || fullExpired) {
       await _local.saveFullSchedule(
         scope: scope,
+        studyYear: studyYear,
         group: group,
         entry: ScheduleCacheEntry(
           updatedAt: DateTime.now(),
@@ -408,6 +439,7 @@ class ScheduleRepositoryImpl implements ScheduleRepository {
     if (snapshotChanged) {
       await _local.saveHomeSnapshot(
         scope: scope,
+        studyYear: studyYear,
         group: group,
         entry: HomeScheduleSnapshotCacheEntry(
           updatedAt: DateTime.now(),
@@ -599,7 +631,7 @@ String _normalizedJson(Map<String, dynamic> map) {
   return jsonEncode(normalize(map));
 }
 
-int _sortByStartTime(Map<String, dynamic> a, Map<String, dynamic> b) {
+int _sortByStartTime(dynamic a, dynamic b) {
   return _timeMinutes(
     _extractStartText(a),
   ).compareTo(_timeMinutes(_extractStartText(b)));

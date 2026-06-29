@@ -117,6 +117,43 @@ def migrate_users(conn) -> None:
         )
     )
 
+    # 🆕 study_year + study_group
+    dialect = engine.dialect.name
+    add_column_if_missing(
+        conn,
+        "users",
+        "study_year",
+        "ALTER TABLE users ADD COLUMN study_year INTEGER DEFAULT 1"
+        if dialect == "postgresql"
+        else "ALTER TABLE users ADD COLUMN study_year INTEGER DEFAULT 1",
+    )
+    add_column_if_missing(
+        conn,
+        "users",
+        "study_group",
+        "ALTER TABLE users ADD COLUMN study_group TEXT DEFAULT 'A'"
+        if dialect == "postgresql"
+        else "ALTER TABLE users ADD COLUMN study_group TEXT DEFAULT 'A'",
+    )
+    conn.execute(
+        text(
+            """
+            UPDATE users
+            SET study_year = 1
+            WHERE study_year IS NULL
+            """
+        )
+    )
+    conn.execute(
+        text(
+            """
+            UPDATE users
+            SET study_group = 'A'
+            WHERE study_group IS NULL OR TRIM(study_group) = ''
+            """
+        )
+    )
+
 
 def migrate_notifications(conn) -> None:
     dialect = engine.dialect.name
@@ -201,6 +238,25 @@ def migrate_schedules(conn) -> None:
             UPDATE schedules
             SET college = 'bis_cairo_boys'
             WHERE college IS NULL OR TRIM(college) = ''
+            """
+        )
+    )
+
+    # 🆕 study_year for schedules
+    add_column_if_missing(
+        conn,
+        "schedules",
+        "study_year",
+        "ALTER TABLE schedules ADD COLUMN study_year INTEGER DEFAULT 1"
+        if dialect == "postgresql"
+        else "ALTER TABLE schedules ADD COLUMN study_year INTEGER DEFAULT 1",
+    )
+    conn.execute(
+        text(
+            """
+            UPDATE schedules
+            SET study_year = 1
+            WHERE study_year IS NULL
             """
         )
     )

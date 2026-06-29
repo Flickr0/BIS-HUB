@@ -11,20 +11,22 @@ class TermsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: AppBar(
         title: Text(
           "الفرقة $year",
           style: TextStyle(
-            color: Theme.of(context).colorScheme.onSurface,
+            color: colorScheme.onSurface,
             fontWeight: FontWeight.bold,
             fontSize: context.sp(20, min: 18, max: 22),
           ),
         ),
         backgroundColor: Colors.transparent,
         elevation: 0,
-        foregroundColor: Colors.white,
+        foregroundColor: colorScheme.onSurface,
       ),
       body: Stack(
         children: [
@@ -41,14 +43,14 @@ class TermsScreen extends StatelessWidget {
                     style: TextStyle(
                       fontSize: context.sp(22, min: 20, max: 24),
                       fontWeight: FontWeight.bold,
-                      color: Theme.of(context).colorScheme.onSurface,
+                      color: colorScheme.onSurface,
                     ),
                   ),
                   SizedBox(height: context.rs(30)),
                   _TermTile(
                     title: "الترم الأول",
                     subtitle: "مواد + ملفات",
-                    icon: Icons.filter_1_outlined,
+                    icon: Icons.looks_one_outlined,
                     onTap: () {
                       HapticFeedback.lightImpact();
                       Navigator.push(
@@ -63,7 +65,7 @@ class TermsScreen extends StatelessWidget {
                   _TermTile(
                     title: "الترم الثاني",
                     subtitle: "مواد + ملفات",
-                    icon: Icons.filter_2_outlined,
+                    icon: Icons.looks_two_outlined,
                     onTap: () {
                       HapticFeedback.lightImpact();
                       Navigator.push(

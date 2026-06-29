@@ -13,85 +13,93 @@ class ScheduleLocalDataSource {
 
   String dayKey({
     required String scope,
+    required int studyYear,
     required String day,
     required String group,
   }) {
-    return "schedule:$scope:$day:$group";
+    return "schedule:$scope:$studyYear:$day:$group";
   }
 
-  String fullKey({required String scope, required String group}) {
-    return "schedule_full:$scope:$group";
+  String fullKey({required String scope, required int studyYear, required String group}) {
+    return "schedule_full:$scope:$studyYear:$group";
   }
 
-  String homeSnapshotKey({required String scope, required String group}) {
-    return "schedule_home_snapshot:$scope:$group";
+  String homeSnapshotKey({required String scope, required int studyYear, required String group}) {
+    return "schedule_home_snapshot:$scope:$studyYear:$group";
   }
 
   Future<ScheduleCacheEntry?> getDaySchedule({
     required String scope,
+    required int studyYear,
     required String day,
     required String group,
   }) async {
     final box = await _openBox();
-    final raw = box.get(dayKey(scope: scope, day: day, group: group));
+    final raw = box.get(dayKey(scope: scope, studyYear: studyYear, day: day, group: group));
     if (raw is! Map) return null;
     return ScheduleCacheEntry.fromMap(raw);
   }
 
   Future<void> saveDaySchedule({
     required String scope,
+    required int studyYear,
     required String day,
     required String group,
     required ScheduleCacheEntry entry,
   }) async {
     final box = await _openBox();
-    await box.put(dayKey(scope: scope, day: day, group: group), entry.toMap());
+    await box.put(dayKey(scope: scope, studyYear: studyYear, day: day, group: group), entry.toMap());
   }
 
   Future<ScheduleCacheEntry?> getFullSchedule({
     required String scope,
+    required int studyYear,
     required String group,
   }) async {
     final box = await _openBox();
-    final raw = box.get(fullKey(scope: scope, group: group));
+    final raw = box.get(fullKey(scope: scope, studyYear: studyYear, group: group));
     if (raw is! Map) return null;
     return ScheduleCacheEntry.fromMap(raw);
   }
 
   Future<void> saveFullSchedule({
     required String scope,
+    required int studyYear,
     required String group,
     required ScheduleCacheEntry entry,
   }) async {
     final box = await _openBox();
-    await box.put(fullKey(scope: scope, group: group), entry.toMap());
+    await box.put(fullKey(scope: scope, studyYear: studyYear, group: group), entry.toMap());
   }
 
   Future<HomeScheduleSnapshotCacheEntry?> getHomeSnapshot({
     required String scope,
+    required int studyYear,
     required String group,
   }) async {
     final box = await _openBox();
-    final raw = box.get(homeSnapshotKey(scope: scope, group: group));
+    final raw = box.get(homeSnapshotKey(scope: scope, studyYear: studyYear, group: group));
     if (raw is! Map) return null;
     return HomeScheduleSnapshotCacheEntry.fromMap(raw);
   }
 
   Future<void> saveHomeSnapshot({
     required String scope,
+    required int studyYear,
     required String group,
     required HomeScheduleSnapshotCacheEntry entry,
   }) async {
     final box = await _openBox();
-    await box.put(homeSnapshotKey(scope: scope, group: group), entry.toMap());
+    await box.put(homeSnapshotKey(scope: scope, studyYear: studyYear, group: group), entry.toMap());
   }
 
   Stream<HomeScheduleSnapshotCacheEntry?> watchHomeSnapshot({
     required String scope,
+    required int studyYear,
     required String group,
   }) async* {
     final box = await _openBox();
-    final key = homeSnapshotKey(scope: scope, group: group);
+    final key = homeSnapshotKey(scope: scope, studyYear: studyYear, group: group);
 
     final initial = box.get(key);
     if (initial is Map) {

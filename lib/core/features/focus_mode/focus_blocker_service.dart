@@ -45,6 +45,7 @@ class FocusBlockerService {
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   Stream<String> get blockedAppStream {
+    if (!_isAndroid) return const Stream<String>.empty();
     _blockedStream ??=
         _eventChannel.receiveBroadcastStream().map((event) {
       if (event is Map) {

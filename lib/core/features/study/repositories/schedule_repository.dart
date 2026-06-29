@@ -5,6 +5,7 @@ import "../models/schedule_item_model.dart";
 abstract class ScheduleRepository {
   Future<ScheduleCacheEntry?> getCachedSchedule({
     required String scope,
+    required int studyYear,
     required String day,
     required String group,
   });
@@ -12,6 +13,7 @@ abstract class ScheduleRepository {
   Future<ScheduleSyncResult> syncSchedule({
     required String token,
     required String scope,
+    required int studyYear,
     required String day,
     required String group,
   });
@@ -20,39 +22,46 @@ abstract class ScheduleRepository {
 
   Future<ScheduleCacheEntry?> getCachedFullSchedule({
     required String scope,
+    required int studyYear,
     required String group,
   });
 
   Future<ScheduleSyncResult> syncFullSchedule({
     required String token,
     required String scope,
+    required int studyYear,
     required String group,
   });
 
   Future<HomeScheduleSnapshotModel?> getCachedHomeSnapshot({
     required String scope,
+    required int studyYear,
     required String group,
   });
 
   Future<HomeSnapshotReadResult> readHomeSnapshot({
     required String scope,
+    required int studyYear,
     required String group,
   });
 
   Stream<HomeScheduleSnapshotModel?> watchHomeSnapshot({
     required String scope,
+    required int studyYear,
     required String group,
   });
 
   Future<HomeScheduleSyncResult> syncHomeSnapshot({
     required String token,
     required String scope,
+    required int studyYear,
     required String group,
   });
 
   Future<HomeScheduleSyncResult> syncHomeSnapshotIfNeeded({
     required String token,
     required String scope,
+    required int studyYear,
     required String group,
     bool forceRefresh = false,
   });

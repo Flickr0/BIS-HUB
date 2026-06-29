@@ -26,6 +26,10 @@ class User(Base):
     x_link = Column(String, nullable=True)
     hide_private_info = Column(Boolean, default=False, nullable=False)
 
+    # 🆕 Study year (1-4) and study group (A-D)
+    study_year = Column(Integer, nullable=True, default=1)
+    study_group = Column(String, nullable=True, default="A")
+
     hashed_password = Column(String)
     is_admin = Column(Boolean, default=False)
 
@@ -34,6 +38,8 @@ class UpdateProfileRequest(BaseModel):
     full_name: Optional[str] = None
     phone: Optional[str] = None
     email: Optional[EmailStr] = None
+    study_year: Optional[int] = Field(default=None, ge=1, le=4)
+    study_group: Optional[str] = Field(default=None, pattern=r"^[A-D]$")
 
 
 # ====== FORGOT PASSWORD ======
@@ -59,6 +65,7 @@ class AddScheduleItemRequest(BaseModel):
     end_time: str
     place: Optional[str] = None
     type: Optional[str] = "lecture"
+    study_year: Optional[int] = Field(default=1, ge=1, le=4)
 
 
 # ---------- Study Files ----------

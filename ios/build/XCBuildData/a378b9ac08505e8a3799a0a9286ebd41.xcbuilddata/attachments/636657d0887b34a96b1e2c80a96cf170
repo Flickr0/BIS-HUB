@@ -1,0 +1,21 @@
+{
+  "" : {
+    "const-values" : "/Users/youssef/Documents/bis_alazhar2/ios/build/Runner.build/Release-iphoneos/Runner.build/Objects-normal/arm64/Runner-primary.swiftconstvalues",
+    "dependencies" : "/Users/youssef/Documents/bis_alazhar2/ios/build/Runner.build/Release-iphoneos/Runner.build/Objects-normal/arm64/Runner-primary.d",
+    "diagnostics" : "/Users/youssef/Documents/bis_alazhar2/ios/build/Runner.build/Release-iphoneos/Runner.build/Objects-normal/arm64/Runner-primary.dia",
+    "emit-module-dependencies" : "/Users/youssef/Documents/bis_alazhar2/ios/build/Runner.build/Release-iphoneos/Runner.build/Objects-normal/arm64/Runner-primary-emit-module.d",
+    "emit-module-diagnostics" : "/Users/youssef/Documents/bis_alazhar2/ios/build/Runner.build/Release-iphoneos/Runner.build/Objects-normal/arm64/Runner-primary-emit-module.dia",
+    "pch" : "/Users/youssef/Documents/bis_alazhar2/ios/build/Runner.build/Release-iphoneos/Runner.build/Objects-normal/arm64/Runner-primary-Bridging-header.pch",
+    "swift-dependencies" : "/Users/youssef/Documents/bis_alazhar2/ios/build/Runner.build/Release-iphoneos/Runner.build/Objects-normal/arm64/Runner-primary.swiftdeps"
+  },
+  "/Users/youssef/Documents/bis_alazhar2/ios/Runner/AppDelegate.swift" : {
+    "index-unit-output-path" : "/Runner.build/Release-iphoneos/Runner.build/Objects-normal/arm64/AppDelegate.o",
+    "llvm-bc" : "/Users/youssef/Documents/bis_alazhar2/ios/build/Runner.build/Release-iphoneos/Runner.build/Objects-normal/arm64/AppDelegate.bc",
+    "object" : "/Users/youssef/Documents/bis_alazhar2/ios/build/Runner.build/Release-iphoneos/Runner.build/Objects-normal/arm64/AppDelegate.o"
+  },
+  "/Users/youssef/Documents/bis_alazhar2/ios/build/Runner.build/Release-iphoneos/Runner.build/DerivedSources/GeneratedAssetSymbols.swift" : {
+    "index-unit-output-path" : "/Runner.build/Release-iphoneos/Runner.build/Objects-normal/arm64/GeneratedAssetSymbols.o",
+    "llvm-bc" : "/Users/youssef/Documents/bis_alazhar2/ios/build/Runner.build/Release-iphoneos/Runner.build/Objects-normal/arm64/GeneratedAssetSymbols.bc",
+    "object" : "/Users/youssef/Documents/bis_alazhar2/ios/build/Runner.build/Release-iphoneos/Runner.build/Objects-normal/arm64/GeneratedAssetSymbols.o"
+  }
+}

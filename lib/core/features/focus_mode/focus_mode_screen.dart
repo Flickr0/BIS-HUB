@@ -46,7 +46,6 @@ class FocusModeScreen extends StatefulWidget {
 
 class _FocusModeScreenState extends State<FocusModeScreen> {
   static const Duration kFocusDefaultDuration = Duration(minutes: 25);
-  static const Color _accentOrange = Color(0xFFFFA227);
   static const List<Duration> _durationOptions = [
     Duration(minutes: 15),
     Duration(minutes: 25),
@@ -457,9 +456,10 @@ class _FocusModeScreenState extends State<FocusModeScreen> {
     final result = await showDialog<bool>(
       context: context,
       barrierColor: Colors.black.withAlpha(140),
-      builder: (context) {
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
         return AlertDialog(
-          backgroundColor: const Color(0xFF0F1A33),
+          backgroundColor: cs.surface,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
             side: BorderSide(color: Colors.white.withAlpha(16)),
@@ -483,7 +483,7 @@ class _FocusModeScreenState extends State<FocusModeScreen> {
             ),
             TextButton(
               onPressed: () => Navigator.of(context).pop(true),
-              style: TextButton.styleFrom(foregroundColor: _accentOrange),
+              style: TextButton.styleFrom(foregroundColor: cs.primary),
               child: const Text("\u0625\u0646\u0647\u0627\u0621 \u0627\u0644\u062c\u0644\u0633\u0629"),
             ),
           ],
@@ -576,7 +576,7 @@ class _FocusModeScreenState extends State<FocusModeScreen> {
                               child: FocusTimerRing(
                                 progress: ringProgress,
                                 remaining: _remaining,
-                                accent: _accentOrange,
+                                accent: colorScheme.primary,
                                 state: _sessionState,
                               ),
                             ),
@@ -1089,6 +1089,7 @@ class _FocusStatsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final gap = Responsive.rs(context, 14, min: 10, max: 16);
     return Row(
       children: [
@@ -1097,7 +1098,7 @@ class _FocusStatsRow extends StatelessWidget {
             title: "\u0625\u062c\u0645\u0627\u0644\u064a \u0627\u0644\u062a\u0631\u0643\u064a\u0632",
             value: "$totalMinutesLabel \u062f\u0642\u064a\u0642\u0629",
             icon: Icons.timer_rounded,
-            accent: const Color(0xFFFFA227),
+            accent: colorScheme.primary,
           ),
         ),
         SizedBox(width: gap),

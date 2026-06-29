@@ -1,5 +1,6 @@
 ﻿import "dart:async";
 
+import "package:bis_alazhar/app/widgets/forum_group_decorator.dart";
 import "package:dio/dio.dart";
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
@@ -1122,7 +1123,6 @@ class _ForumPostsScreenState extends State<ForumPostsScreen>
 
   Widget _buildTabs() {
     final colorScheme = Theme.of(context).colorScheme;
-    final isDark = colorScheme.brightness == Brightness.dark;
     return SizedBox(
       height: context.rs(42),
       child: ListView.separated(
@@ -2042,12 +2042,32 @@ class _ForumPostsScreenState extends State<ForumPostsScreen>
                                               end: Alignment.bottomLeft,
                                               colors: [
                                                 colorScheme.surface,
-                                                Color.lerp(colorScheme.surface, colorScheme.primary, 0.05)!,
+                                                Color.lerp(colorScheme.surface, colorScheme.primary, 0.08)!,
                                               ],
                                             ),
                                             border: Border.all(
-                                              color: colorScheme.onSurface.withAlpha(isDark ? 16 : 8),
+                                              color: colorScheme.onSurface.withAlpha(isDark ? 16 : 15),
                                             ),
+                                            boxShadow: isDark
+                                              ? [
+                                                  BoxShadow(
+                                                    color: Colors.black.withAlpha(120),
+                                                    blurRadius: 12,
+                                                    offset: const Offset(0, 8),
+                                                  ),
+                                                ]
+                                              : [
+                                                  BoxShadow(
+                                                    color: Colors.black.withAlpha(40),
+                                                    blurRadius: 12,
+                                                    offset: const Offset(0, 6),
+                                                  ),
+                                                  BoxShadow(
+                                                    color: Colors.black.withAlpha(15),
+                                                    blurRadius: 24,
+                                                    offset: const Offset(0, 12),
+                                                  ),
+                                                ],
                                           ),
                                         ),
                                       ),
@@ -2079,16 +2099,27 @@ class _ForumPostsScreenState extends State<ForumPostsScreen>
                                             ),
                                           ),
                                         ),
-                                      Positioned.fill(
-                                        child: DecoratedBox(
-                                          decoration: BoxDecoration(
-                                            gradient: LinearGradient(
-                                              begin: Alignment.topCenter,
-                                              end: Alignment.bottomCenter,
-                                              colors: [
-                                                Colors.black.withAlpha(isDark ? 20 : 10),
-                                                Colors.black.withAlpha(isDark ? 165 : 100),
-                                              ],
+                                      // Geometric patterns overlay - no halo background
+                                      Positioned(
+                                        left: 0,
+                                        right: 0,
+                                        bottom: 0,
+                                        child: ClipRRect(
+                                          borderRadius: BorderRadius.only(
+                                            bottomLeft: Radius.circular(context.rs(28)),
+                                            bottomRight: Radius.circular(context.rs(28)),
+                                          ),
+                                          child: Container(
+                                            height: context.rs(130),
+                                            decoration: BoxDecoration(
+                                              color: Colors.transparent,
+                                            ),
+                                            child: CustomPaint(
+                                              painter: ForumGroupDecorator(
+                                                groupIndex: widget.subId,
+                                                isDark: isDark,
+                                                accentColor: _colorForName(name),
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -2123,15 +2154,13 @@ class _ForumPostsScreenState extends State<ForumPostsScreen>
                                                             vertical: context.rs(6),
                                                           ),
                                                       decoration: BoxDecoration(
-                                                        color: Colors.black
-                                                            .withAlpha(isDark ? 80 : 40),
+                                                        color: isDark ? Colors.black.withAlpha(80) : colorScheme.primary.withAlpha(20),
                                                         borderRadius:
                                                             BorderRadius.circular(
                                                               999,
                                                             ),
                                                         border: Border.all(
-                                                          color: Colors.white
-                                                              .withAlpha(isDark ? 32 : 60),
+                                                          color: isDark ? Colors.white.withAlpha(32) : colorScheme.primary.withAlpha(40),
                                                         ),
                                                       ),
                                                       child: Row(
@@ -2143,7 +2172,7 @@ class _ForumPostsScreenState extends State<ForumPostsScreen>
                                                                 ? "عضو"
                                                                 : "انضم",
                                                             style: TextStyle(
-                                                              color: Colors.white,
+                                                              color: isDark ? Colors.white : colorScheme.primary,
                                                               fontWeight:
                                                                   FontWeight
                                                                       .w700,
@@ -2194,17 +2223,6 @@ class _ForumPostsScreenState extends State<ForumPostsScreen>
                                                           BorderRadius.circular(
                                                             context.rs(18),
                                                           ),
-                                                      boxShadow: [
-                                                        BoxShadow(
-                                                          color: accent
-                                                              .withAlpha(isDark ? 90 : 50),
-                                                          blurRadius: context.rs(18),
-                                                          offset: Offset(
-                                                            0,
-                                                            context.rs(8),
-                                                          ),
-                                                        ),
-                                                      ],
                                                     ),
                                                     child: Icon(
                                                       icon,
@@ -2219,7 +2237,7 @@ class _ForumPostsScreenState extends State<ForumPostsScreen>
                                                 name,
                                                 textAlign: TextAlign.right,
                                                 style: TextStyle(
-                                                  color: Colors.white,
+                                                  color: isDark ? Colors.white : Colors.black,
                                                   fontWeight: FontWeight.w800,
                                                   fontSize: context.sp(20, min: 18, max: 24),
                                                 ),
@@ -2231,9 +2249,7 @@ class _ForumPostsScreenState extends State<ForumPostsScreen>
                                                     : "مجتمع طلابي",
                                                 textAlign: TextAlign.right,
                                                 style: TextStyle(
-                                                  color: Colors.white.withAlpha(
-                                                    200,
-                                                  ),
+                                                  color: isDark ? Colors.white.withAlpha(200) : Colors.black87,
                                                   fontSize: context.sp(12, min: 10, max: 14),
                                                 ),
                                               ),

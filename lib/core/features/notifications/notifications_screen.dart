@@ -4,6 +4,7 @@ import "package:provider/provider.dart";
 
 import "package:bis_alazhar/app/widgets/aurora_background.dart";
 import "package:bis_alazhar/app/widgets/home_list_items.dart";
+import "package:bis_alazhar/core/utils/app_responsive.dart";
 
 import "controllers/notifications_controller.dart";
 
@@ -222,13 +223,18 @@ class _NotificationCard extends StatelessWidget {
       },
       child: HomeSurfaceCard(
         opacity: read ? 0.82 : 1,
+        borderRadius: 32,
+        padding: EdgeInsets.symmetric(
+          horizontal: context.rs(14, min: 12, max: 16),
+          vertical: context.rs(12, min: 10, max: 14),
+        ),
         child: Directionality(
           textDirection: TextDirection.rtl,
           child: Row(
             children: [
               Container(
-                width: 62,
-                height: 62,
+                width: context.rs(52, min: 44, max: 56),
+                height: context.rs(52, min: 44, max: 56),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: read
@@ -239,11 +245,11 @@ class _NotificationCard extends StatelessWidget {
                   read
                       ? Icons.notifications_none_outlined
                       : Icons.notifications_active,
-                  size: 30,
+                  size: context.rs(26, min: 22, max: 28),
                   color: read ? colorScheme.onSurface.withAlpha(150) : colorScheme.primary,
                 ),
               ),
-              const SizedBox(width: 12),
+              SizedBox(width: context.rs(10, min: 8, max: 12)),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
@@ -252,7 +258,7 @@ class _NotificationCard extends StatelessWidget {
                       title,
                       textAlign: TextAlign.right,
                       style: TextStyle(
-                        fontSize: 16,
+                        fontSize: context.sp(15, min: 13, max: 16),
                         fontWeight: FontWeight.w700,
                         color: read
                             ? colorScheme.onSurface.withAlpha(185)
@@ -261,14 +267,14 @@ class _NotificationCard extends StatelessWidget {
                     ),
                     if (body.isNotEmpty)
                       Padding(
-                        padding: const EdgeInsets.only(top: 4),
+                        padding: EdgeInsets.only(top: context.rs(3, min: 2, max: 4)),
                         child: Text(
                           body,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.right,
                           style: TextStyle(
-                            fontSize: 13,
+                            fontSize: context.sp(12, min: 11, max: 13),
                             color: colorScheme.onSurface.withAlpha(158),
                           ),
                         ),

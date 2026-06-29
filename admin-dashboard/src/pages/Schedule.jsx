@@ -147,6 +147,7 @@ export default function Schedule() {
   const [college, setCollege] = useState("bis_cairo_boys");
   const [day, setDay] = useState(dayKeyFromDate(new Date()));
   const [group, setGroup] = useState("A");
+  const [studyYear, setStudyYear] = useState(1);
 
   const [enabledGroups, setEnabledGroups] = useState(["A"]);
   const [groupFlags, setGroupFlags] = useState(groupFlagsFromEnabled(["A"]));
@@ -155,6 +156,7 @@ export default function Schedule() {
     college: "bis_cairo_boys",
     day: dayKeyFromDate(new Date()),
     group: "A",
+    study_year: 1,
     subject: "",
     start_time: "",
     end_time: "",
@@ -165,7 +167,7 @@ export default function Schedule() {
   const loadSchedule = async () => {
     setLoading(true);
     try {
-      const res = await getSchedule(day, group, college);
+      const res = await getSchedule(day, group, college, studyYear);
       const next = Array.isArray(res?.data?.items) ? res.data.items : [];
       setItems(sortScheduleItems(next));
     } catch (e) {
@@ -214,7 +216,7 @@ export default function Schedule() {
     if (!groupsLoading) {
       loadSchedule();
     }
-  }, [day, group, college, groupsLoading]);
+  }, [day, group, college, studyYear, groupsLoading]);
 
   useEffect(() => {
     setForm((prev) => ({
@@ -222,14 +224,16 @@ export default function Schedule() {
       college,
       day,
       group,
+      study_year: studyYear,
     }));
-  }, [day, group, college]);
+  }, [day, group, college, studyYear]);
 
   const submit = async () => {
     const payload = {
       college: form.college,
       day: form.day,
       group: form.group,
+      study_year: form.study_year,
       subject: form.subject,
       subject_code: form.subject,
       start_time: formatTimeForDB(form.start_time),
@@ -244,6 +248,7 @@ export default function Schedule() {
       college,
       day,
       group,
+      study_year: studyYear,
       subject: "",
       start_time: "",
       end_time: "",
@@ -325,6 +330,18 @@ export default function Schedule() {
               {collegeOptions.map((c) => (
                 <option key={c.value} value={c.value}>
                   {c.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              className="select-modern"
+              value={studyYear}
+              onChange={(e) => setStudyYear(Number(e.target.value))}
+            >
+              {[1, 2, 3, 4].map((y) => (
+                <option key={y} value={y}>
+                  Year {y}
                 </option>
               ))}
             </select>
@@ -424,6 +441,18 @@ export default function Schedule() {
 
           <select
             className="select-modern"
+            value={form.study_year || 1}
+            onChange={(e) => setForm({ ...form, study_year: Number(e.target.value) })}
+          >
+            {[1, 2, 3, 4].map((y) => (
+              <option key={y} value={y}>
+                Year {y}
+              </option>
+            ))}
+          </select>
+
+          <select
+            className="select-modern"
             value={form.group}
             onChange={(e) => setForm({ ...form, group: e.target.value })}
           >
@@ -485,6 +514,7 @@ export default function Schedule() {
               <th>Day</th>
               <th>Group</th>
               <th>College</th>
+              <th>Year</th>
               <th>Subject</th>
               <th>Subject Code</th>
               <th>Time</th>
@@ -499,6 +529,7 @@ export default function Schedule() {
                 <td>{dayLabel(i.day)}</td>
                 <td>{i.group}</td>
                 <td>{collegeLabel(i.college)}</td>
+                <td>{i.study_year || 1}</td>
                 <td className="font-semibold text-slate-800">{i.subject}</td>
                 <td>{i.subject_code || "-"}</td>
                 <td>
@@ -518,7 +549,7 @@ export default function Schedule() {
 
             {items.length === 0 && (
               <tr>
-                <td colSpan="9" className="px-4 py-8 text-center text-slate-500">
+                <td colSpan="10" className="px-4 py-8 text-center text-slate-500">
                   No schedule items.
                 </td>
               </tr>

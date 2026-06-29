@@ -303,10 +303,11 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
   }
 
   void _snack(String msg) {
+    final colorScheme = Theme.of(context).colorScheme;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(msg, style: const TextStyle(color: Colors.white)),
-        backgroundColor: const Color(0xFF122342),
+        backgroundColor: colorScheme.surface,
       ),
     );
   }

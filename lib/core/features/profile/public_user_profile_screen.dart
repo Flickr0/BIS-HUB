@@ -2,11 +2,12 @@ import "dart:async";
 
 import "package:flutter/foundation.dart";
 import "package:flutter/material.dart";
-import "package:font_awesome_flutter/font_awesome_flutter.dart";
+import "package:bis_alazhar/core/utils/app_icons.dart";
 import "package:url_launcher/url_launcher.dart";
 
 import "package:bis_alazhar/core/utils/app_responsive.dart";
 import "../../../app/widgets/aurora_background.dart";
+import "../../../app/theme_tokens.dart";
 import "../../api/endpoints.dart";
 import "../forum/forum_api.dart";
 import "../../../app/widgets/user_avatar.dart";
@@ -211,7 +212,7 @@ class _PublicUserProfileScreenState extends State<PublicUserProfileScreen>
     final isDark = colorScheme.brightness == Brightness.dark;
     final normalizedValue = value.trim();
     final isEmpty = normalizedValue.isEmpty || normalizedValue == "-";
-    final cardRadius = context.rs(24, min: 16, max: 24);
+    final cardRadius = context.rs(AppRadius.card, min: 20, max: 34);
     final horizontalPadding = context.rs(14, min: 10, max: 14);
     final verticalPadding = context.rs(11, min: 8, max: 11);
     final iconBox = context.rs(50, min: 38, max: 50);
@@ -684,7 +685,7 @@ class _PublicUserProfileScreenState extends State<PublicUserProfileScreen>
                   glow: const Color(0xFFFF3CA6),
                   size: connectButtonSize,
                   child: Icon(
-                    FontAwesomeIcons.instagram,
+                    AppIcons.instagram,
                     color: isDark ? Colors.white.withAlpha(instagram != null ? 235 : 90) : colorScheme.onSurface.withAlpha(instagram != null ? 235 : 90),
                     size: context.rs(24, min: 18, max: 24),
                   ),
@@ -706,7 +707,7 @@ class _PublicUserProfileScreenState extends State<PublicUserProfileScreen>
                   glow: const Color(0xFF13D36E),
                   size: connectButtonSize,
                   child: Icon(
-                    FontAwesomeIcons.whatsapp,
+                    AppIcons.whatsapp,
                     color: isDark ? Colors.white.withAlpha(whatsapp != null ? 235 : 90) : colorScheme.onSurface.withAlpha(whatsapp != null ? 235 : 90),
                     size: context.rs(24, min: 18, max: 24),
                   ),
@@ -717,7 +718,7 @@ class _PublicUserProfileScreenState extends State<PublicUserProfileScreen>
                   glow: const Color(0xFF3B8DFF),
                   size: connectButtonSize,
                   child: Icon(
-                    FontAwesomeIcons.xTwitter,
+                    AppIcons.xTwitter,
                     color: isDark ? Colors.white.withAlpha(xLink != null ? 235 : 90) : colorScheme.onSurface.withAlpha(xLink != null ? 235 : 90),
                     size: context.rs(23, min: 17, max: 23),
                   ),

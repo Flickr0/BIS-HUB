@@ -154,7 +154,7 @@ class _NoteCard extends StatelessWidget {
     final price = note["price"]?.toString() ?? "0";
     final status = note["status"]?.toString() ?? "available";
     final soldOut = status == "sold_out";
-    final accent = soldOut ? Colors.grey.shade700 : const Color(0xFFFFA227);
+    final accent = soldOut ? Colors.grey.shade700 : colorScheme.primary;
 
     return GestureDetector(
       onTap: soldOut

@@ -13,6 +13,8 @@ class AuthApi {
     String? email,
     String? phone,
     bool? hidePrivateInfo,
+    int studyYear = 1,
+    String studyGroup = "A",
   }) async {
     final data = <String, dynamic>{
       "university_id": universityId,
@@ -20,6 +22,8 @@ class AuthApi {
       "name": name,
       "avatar": avatar,
       "password": password,
+      "study_year": studyYear,
+      "study_group": studyGroup,
     };
 
     if (email != null && email.trim().isNotEmpty) {
@@ -85,6 +89,8 @@ class AuthApi {
     String? phone,
     bool? hidePrivateInfo,
     String avatar = "male",
+    int studyYear = 1,
+    String studyGroup = "A",
   }) async {
     final data = <String, dynamic>{
       "id_token": idToken,
@@ -92,6 +98,8 @@ class AuthApi {
       "college": college,
       "name": name,
       "avatar": avatar,
+      "study_year": studyYear,
+      "study_group": studyGroup,
     };
     if (phone != null) data["phone"] = phone;
     if (hidePrivateInfo != null) data["hide_private_info"] = hidePrivateInfo;

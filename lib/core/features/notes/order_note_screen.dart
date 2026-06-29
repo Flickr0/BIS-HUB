@@ -26,6 +26,14 @@ class _OrderNoteScreenState extends State<OrderNoteScreen> {
   final _seatController = TextEditingController();
   bool _loading = false;
 
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _mobileController.dispose();
+    _seatController.dispose();
+    super.dispose();
+  }
+
   void _showSnack(String msg) {
     final colorScheme = Theme.of(context).colorScheme;
     ScaffoldMessenger.of(context).showSnackBar(

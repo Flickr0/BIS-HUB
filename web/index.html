@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="ar" dir="rtl">
 <head>
   <!--
     If you are serving your web app in a path other than the root, change the
@@ -18,25 +18,130 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="BIS HUB student services portal.">
+  <meta name="theme-color" content="#03050B">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="bis_alazhar">
+  <meta name="apple-mobile-web-app-title" content="BIS HUB">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <!-- image_cropper (web) -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.css" />
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.min.js"></script>
+  <!-- Google Fonts: Cairo & Tajawal for Arabic rendering -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700&family=Tajawal:wght@400;700&display=swap" rel="stylesheet">
 
-  <title>bis_alazhar</title>
+  <!-- image_cropper (web) -->
+  <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+  <link
+    rel="preload"
+    href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.css"
+    as="style"
+    onload="this.onload=null;this.rel='stylesheet'"
+  >
+  <noscript>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.css">
+  </noscript>
+  <script
+    defer
+    src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.min.js"
+  ></script>
+
+  <title>BIS HUB</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    body {
+      background-color: #03050B;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      overflow: hidden;
+    }
+    .loader {
+      width: 48px;
+      height: 48px;
+      border: 5px solid #FFF;
+      border-bottom-color: #3A82FF;
+      border-radius: 50%;
+      display: inline-block;
+      box-sizing: border-box;
+      animation: rotation 1s linear infinite;
+    }
+    @keyframes rotation {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    #loading-indicator {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+    }
+    .loading-text {
+      color: white;
+      font-family: 'Cairo', sans-serif;
+      font-size: 18px;
+      font-weight: bold;
+    }
+    .progress-container {
+      width: 200px;
+      height: 8px;
+      background-color: rgba(255, 255, 255, 0.1);
+      border-radius: 10px;
+      overflow: hidden;
+      margin-top: 10px;
+    }
+    .progress-bar {
+      width: 0%;
+      height: 100%;
+      background-color: #3A82FF;
+      transition: width 0.3s ease;
+    }
+    .percentage-text {
+      color: #3A82FF;
+      font-size: 24px;
+      margin-top: 5px;
+    }
+  </style>
 </head>
 <body>
+  <div id="loading-indicator">
+    <div class="loader"></div>
+    <div class="loading-text">BIS HUB جاري التحميل...</div>
+    <div class="percentage-text" id="loading-percentage">0%</div>
+    <div class="progress-container">
+      <div class="progress-bar" id="loading-bar"></div>
+    </div>
+  </div>
+  <script>
+    // Simple logic to simulate or track loading
+    let progress = 0;
+    const bar = document.getElementById('loading-bar');
+    const text = document.getElementById('loading-percentage');
+
+    function updateProgress(p) {
+      progress = p;
+      if (bar) bar.style.width = p + '%';
+      if (text) text.innerText = Math.round(p) + '%';
+    }
+
+    // Initial faster jump then slower crawl until Flutter takes over
+    let interval = setInterval(() => {
+      if (progress < 85) {
+        updateProgress(progress + (90 - progress) * 0.05);
+      }
+    }, 200);
+
+    window._updateLoadingProgress = updateProgress;
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
