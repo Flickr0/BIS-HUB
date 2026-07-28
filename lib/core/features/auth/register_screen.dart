@@ -2,12 +2,12 @@ import "package:dio/dio.dart";
 import "package:flutter/foundation.dart";
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
-import "package:image_cropper/image_cropper.dart";
 import "package:image_picker/image_picker.dart";
 import "package:bis_alazhar/app/widgets/aurora_background.dart";
 import "package:bis_alazhar/core/api/api_client.dart";
 import "package:bis_alazhar/core/utils/input_validators.dart";
 import "package:bis_alazhar/core/utils/app_responsive.dart";
+import "package:bis_alazhar/core/utils/avatar_cropper_screen.dart";
 import "../profile/profile_api.dart";
 import "auth_api.dart";
 
@@ -251,39 +251,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 
-  Future<CroppedFile?> _cropAvatarSafe(String sourcePath) async {
-    return await ImageCropper().cropImage(
-      sourcePath: sourcePath,
-      aspectRatio: const CropAspectRatio(ratioX: 1, ratioY: 1),
-      compressFormat: ImageCompressFormat.jpg,
-      compressQuality: 90,
-      uiSettings: [
-        AndroidUiSettings(
-          toolbarTitle: "\u0642\u0635 \u0627\u0644\u0635\u0648\u0631\u0629",
-          toolbarColor: Theme.of(context).colorScheme.surface,
-          toolbarWidgetColor: Colors.white,
-          lockAspectRatio: true,
-          hideBottomControls: false,
-        ),
-        IOSUiSettings(
-          title: "\u0642\u0635 \u0627\u0644\u0635\u0648\u0631\u0629",
-          aspectRatioLockEnabled: true,
-        ),
-        WebUiSettings(
-          context: context,
-          presentStyle: WebPresentStyle.dialog,
-          size: const CropperSize(width: 420, height: 520),
-        ),
-      ],
-    );
-  }
-
-  String _fileNameFromPath(String path) {
-    final normalized = path.replaceAll("\\", "/");
-    final name = normalized.split("/").last.trim();
-    return name.isEmpty ? "avatar.jpg" : name;
-  }
-
   Future<void> _pickAvatar() async {
     final file = await _picker.pickImage(
       source: ImageSource.gallery,
@@ -292,13 +259,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
     if (file == null) return;
 
-    final cropped = await _cropAvatarSafe(file.path);
+    final bytes = await file.readAsBytes();
+    final cropped = await AvatarCropperScreen.crop(
+      context,
+      imageBytes: bytes,
+    );
     if (cropped == null) return;
 
-    final bytes = await cropped.readAsBytes();
     setState(() {
-      _avatarBytes = bytes;
-      _avatarFileName = _fileNameFromPath(cropped.path);
+      _avatarBytes = cropped;
+      _avatarFileName = "avatar.png";
     });
   }
 

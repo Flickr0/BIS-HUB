@@ -49,6 +49,8 @@ class _PublicUserProfileScreenState extends State<PublicUserProfileScreen>
       "instagram_link",
       "linkedin_link",
       "x_link",
+      "study_year",
+      "study_group",
     };
     return requiredKeys.every(payload.containsKey);
   }
@@ -637,6 +639,15 @@ class _PublicUserProfileScreenState extends State<PublicUserProfileScreen>
             title: "BIO",
             value: bio,
             emptyLabel: "Add a short bio",
+          ),
+          _infoCard(
+            icon: Icons.class_outlined,
+            accent: const Color(0xFF7B5CFF),
+            title: "الفرقة الدراسية",
+            value: data["study_year"] != null && data["study_group"] != null
+                ? "Year ${data["study_year"]} - Group ${data["study_group"]}"
+                : "Year 1 - Group A",
+            emptyLabel: "Not set",
           ),
           if (!hidePrivate)
             _infoCard(

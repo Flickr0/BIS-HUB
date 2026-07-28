@@ -98,4 +98,3 @@ class ForumPostDetailsCacheRepository {
     return jsonEncode(norm(map));
   }
 }
-

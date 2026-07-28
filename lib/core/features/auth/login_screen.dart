@@ -7,6 +7,7 @@ import "package:firebase_core/firebase_core.dart";
 import "package:flutter/foundation.dart";
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
+import "package:flutter_svg/flutter_svg.dart";
 import "package:bis_alazhar/app/widgets/aurora_background.dart";
 import "package:bis_alazhar/core/storage/token_storage.dart";
 import "package:bis_alazhar/core/utils/input_validators.dart";
@@ -28,7 +29,7 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  static const String _loginCapPngPath = "assets/icon1.png";
+  static const String _loginCapPngPath = "assets/icon1.svg";
   final _formKey = GlobalKey<FormState>();
   TextEditingController? _usernameController;
   TextEditingController? _passController;
@@ -377,14 +378,10 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             ],
                           ),
-                          child: Image.asset(
+                          child: SvgPicture.asset(
                             _loginCapPngPath,
                             fit: BoxFit.contain,
-                            errorBuilder: (_, __, ___) => Icon(
-                              Icons.school_outlined,
-                              size: 64,
-                              color: colorScheme.onSurface.withAlpha(204),
-                            ),
+                            placeholderBuilder: (_) => const SizedBox.shrink(),
                           ),
                         ),
                         const SizedBox(height: 8),

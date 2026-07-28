@@ -1,14 +1,14 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:dio/dio.dart';
-import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:bis_alazhar/app/widgets/aurora_background.dart';
 import 'package:bis_alazhar/app/widgets/user_avatar.dart';
 import 'package:bis_alazhar/app/theme_tokens.dart';
 import 'package:bis_alazhar/core/utils/app_responsive.dart';
 import 'package:bis_alazhar/core/utils/input_validators.dart';
+import 'package:bis_alazhar/core/utils/avatar_cropper_screen.dart';
 import '../../api/endpoints.dart';
 import 'package:bis_alazhar/core/storage/token_storage.dart';
 import 'profile_api.dart';
@@ -125,37 +125,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     return "${Endpoints.baseUrl}$s";
   }
 
-  Future<CroppedFile?> _cropAvatar(String sourcePath) async {
-    return await ImageCropper().cropImage(
-      sourcePath: sourcePath,
-      aspectRatio: const CropAspectRatio(ratioX: 1, ratioY: 1),
-      compressFormat: ImageCompressFormat.jpg,
-      compressQuality: 90,
-      uiSettings: [
-        AndroidUiSettings(
-          toolbarTitle: "\u0642\u0635 \u0627\u0644\u0635\u0648\u0631\u0629",
-          toolbarColor: Theme.of(context).colorScheme.surface,
-          toolbarWidgetColor: Colors.white,
-          lockAspectRatio: true,
-          hideBottomControls: false,
-        ),
-        IOSUiSettings(
-          title: "\u0642\u0635 \u0627\u0644\u0635\u0648\u0631\u0629",
-          aspectRatioLockEnabled: true,
-        ),
-        WebUiSettings(
-          context: context,
-          presentStyle: WebPresentStyle.dialog,
-          size: const CropperSize(width: 420, height: 520),
-        ),
-      ],
-    );
-  }
-
-  String _fileNameFromPath(String path) {
-    final normalized = path.replaceAll("\\", "/");
-    final name = normalized.split("/").last.trim();
-    return name.isEmpty ? "avatar.jpg" : name;
+  Future<Uint8List?> _cropAvatar(Uint8List imageBytes) async {
+    return AvatarCropperScreen.crop(context, imageBytes: imageBytes);
   }
 
   Future<void> _pickAvatar() async {
@@ -166,25 +137,19 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     );
     if (file == null) return;
 
-    final cropped = await _cropAvatar(file.path);
+    // Read image bytes (works on both web and mobile)
+    final bytes = await file.readAsBytes();
+    final cropped = await _cropAvatar(bytes);
     if (cropped == null) return;
 
     setState(() => _uploadingAvatar = true);
     try {
       String? avatar;
-      if (kIsWeb) {
-        final bytes = await cropped.readAsBytes();
-        avatar = await widget.api.uploadAvatar(
-          token: widget.token,
-          bytes: bytes,
-          fileName: _fileNameFromPath(cropped.path),
-        );
-      } else {
-        avatar = await widget.api.uploadAvatar(
-          token: widget.token,
-          filePath: cropped.path,
-        );
-      }
+      avatar = await widget.api.uploadAvatar(
+        token: widget.token,
+        bytes: cropped,
+        fileName: 'avatar.png',
+      );
       if (!mounted) return;
       setState(() {
         _avatarUrl = _resolveAvatar(avatar);
@@ -251,8 +216,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         studyGroup: _studyGroup,
       );
       if (!mounted) return;
-      // 🆕 Persist study_year & study_group so Home and Schedule screens
-      // pick up the new values on next load (from TokenStorage)
       if (_studyYear != null) {
         await TokenStorage.saveStudyYear(_studyYear!);
       }

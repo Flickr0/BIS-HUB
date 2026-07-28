@@ -30,12 +30,15 @@ final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  
+
+  // Hive MUST be initialized before anything else tries to open a box.
+  // Do NOT wrap in try/catch or timeout — if init fails the app cannot work.
+  await Hive.initFlutter();
+
   setWebProgress(90);
 
   await Future.wait([
     _runStartupTask("Firebase", _initializeFirebase),
-    _runStartupTask("Hive", _initializeHive),
     _runStartupTask("GoogleSignIn", _initializeGoogleSignIn),
     _runStartupTask("Token cache", _primeTokenCache),
   ]);
@@ -62,7 +65,7 @@ Future<void> main() async {
       },
     ),
   );
-  
+
   setWebProgress(100);
 }
 
@@ -86,14 +89,6 @@ Future<void> _initializeFirebase() async {
     );
   } catch (e) {
     debugPrint("Firebase Initialization Error: $e");
-  }
-}
-
-Future<void> _initializeHive() async {
-  try {
-    await Hive.initFlutter();
-  } catch (e) {
-    debugPrint("Hive Initialization Error: $e");
   }
 }
 
@@ -134,7 +129,9 @@ class BISAlAzharApp extends StatelessWidget {
       theme: AppTheme.light(palette: themeController.palette),
       darkTheme: AppTheme.dark(palette: themeController.palette),
       themeMode: themeController.themeMode,
-      themeAnimationDuration: const Duration(milliseconds: 500),
+      themeAnimationDuration: Duration(
+        milliseconds: kIsWeb ? 180 : 250,
+      ),
       themeAnimationCurve: Curves.easeInOut,
       navigatorKey: appNavigatorKey,
       builder: (context, child) {

@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../theme_controller.dart';
 import '../theme_palette.dart';
-import '../theme_tokens.dart';
 
 class AppearanceSheet extends StatelessWidget {
   const AppearanceSheet({super.key});
@@ -41,42 +40,6 @@ class AppearanceSheet extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 20),
-
-          // Header
-          Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(10),
-                  color: colorScheme.primary.withAlpha(20),
-                ),
-                child: Icon(Icons.palette_outlined, size: 20, color: colorScheme.primary),
-              ),
-              const SizedBox(width: 14),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('المظهر',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      color: isDark ? palette.darkOnSurface : palette.lightOnSurface,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text('عدّل الألوان حسب ذوقك',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: isDark ? palette.darkOnSurface.withAlpha(160) : palette.lightOnSurface.withAlpha(160),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
 
           // Brightness Toggle - pill style
           Container(

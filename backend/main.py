@@ -1212,6 +1212,13 @@ if not SUPABASE_URL or not SUPABASE_SERVICE_KEY:
 
 supabase = create_client(SUPABASE_URL, SUPABASE_SERVICE_KEY)
 
+print("=== SUPABASE CONFIG DIAG ===", flush=True)
+print("SUPABASE_URL =", SUPABASE_URL, flush=True)
+print("SERVICE KEY EXISTS =", bool(SUPABASE_SERVICE_KEY), flush=True)
+print("SERVICE KEY LENGTH =", len(SUPABASE_SERVICE_KEY), flush=True)
+print("SERVICE KEY PREFIX =", SUPABASE_SERVICE_KEY[:20] + "...", flush=True)
+print("=== END SUPABASE CONFIG DIAG ===", flush=True)
+
 
 @app.post("/me/avatar")
 def upload_avatar(
@@ -1329,7 +1336,7 @@ def get_schedule(
             WHERE LOWER(TRIM(day)) = :day
               AND UPPER(TRIM(COALESCE(NULLIF("group", ''), 'A'))) = :group
               AND LOWER(COALESCE(NULLIF(TRIM(college), ''), :college)) = :college
-              AND COALESCE(study_year, 1) = :study_year
+              AND COALESCE(NULLIF(study_year, 0), :study_year) = :study_year
             ORDER BY start_time
             """
         ),
@@ -1351,7 +1358,7 @@ def get_schedule(
                 FROM schedules
                 WHERE LOWER(TRIM(day)) = :day
                   AND UPPER(TRIM(COALESCE(NULLIF("group", ''), 'A'))) = :group
-                  AND COALESCE(study_year, 1) = :study_year
+                  AND COALESCE(NULLIF(study_year, 0), :study_year) = :study_year
                 ORDER BY start_time
                 """
             ),

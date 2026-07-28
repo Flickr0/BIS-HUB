@@ -12,6 +12,7 @@ class AppResponsive {
 
   static double scaleOf(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
+    final shortestSide = MediaQuery.sizeOf(context).shortestSide;
     
     if (kIsWeb) {
       if (width > 600) return 0.82;
@@ -20,6 +21,16 @@ class AppResponsive {
     }
 
     final raw = width / _referenceWidth;
+
+    // Mobile phones (shortestSide < 600): cap at the 360px reference scale
+    // so all phones share the same visual density as the current Android 360px baseline.
+    // A 360px phone: raw = 360/390 ≈ 0.923 → produces rs(70) = 64.6
+    // An iPhone (402px): raw = 402/390 ≈ 1.03 → capped at 0.923 → rs(70) = 64.6
+    if (shortestSide < 600) {
+      const double phoneMaxScale = 360.0 / _referenceWidth; // 0.9230769...
+      return raw.clamp(_minScale, phoneMaxScale).toDouble();
+    }
+
     return raw.clamp(_minScale, _maxScale).toDouble();
   }
 
@@ -54,21 +65,29 @@ class AppResponsive {
     double? min,
     double? max,
   }) {
-    final shortestSide = MediaQuery.sizeOf(context).shortestSide;
+    var ss = MediaQuery.sizeOf(context).shortestSide;
+
+    // Mobile phones (shortestSide < 600): cap shortestSide at 360
+    // so all phones share the same font density as Android 360px baseline.
+    // Android 360px → deviceScale = 0.86, produces sp(16) = 13.76
+    // iPhone 402px → was 0.92 (produces sp(16) = 14.72), now also 0.86
+    if (!kIsWeb && ss < 600) {
+      ss = ss.clamp(0, 360);
+    }
 
     final deviceScale = kIsWeb
-        ? (shortestSide <= 320
+        ? (ss <= 320
             ? 0.88
-            : shortestSide <= 360
+            : ss <= 360
                 ? 0.92
-                : shortestSide <= 390
+                : ss <= 390
                     ? 0.96
                     : 1.0)
-        : (shortestSide <= 320
+        : (ss <= 320
             ? 0.82
-            : shortestSide <= 360
+            : ss <= 360
                 ? 0.86
-                : shortestSide <= 390
+                : ss <= 390
                     ? 0.90
                     : 0.92);
 
