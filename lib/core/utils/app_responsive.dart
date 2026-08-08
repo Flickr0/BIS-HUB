@@ -4,7 +4,7 @@ import "package:flutter/material.dart";
 class AppResponsive {
   static const double _referenceWidth = 390;
   static const double _minScale = 0.82;
-  static double get _maxScale => 1.00;
+  static double get _maxScale => 1.10;
   static const double maxWebPhoneWidth = 600;
 
   static const double maxPhoneContentWidth = 430;
@@ -22,12 +22,12 @@ class AppResponsive {
 
     final raw = width / _referenceWidth;
 
-    // Mobile phones (shortestSide < 600): cap at the 360px reference scale
-    // so all phones share the same visual density as the current Android 360px baseline.
+    // Phones: allow the UI to grow with the screen width up to the 430px
+    // reference, while keeping the 360px baseline density on smaller phones.
     // A 360px phone: raw = 360/390 ≈ 0.923 → produces rs(70) = 64.6
-    // An iPhone (402px): raw = 402/390 ≈ 1.03 → capped at 0.923 → rs(70) = 64.6
+    // An iPhone (402px): raw = 402/390 ≈ 1.03 → rs(70) = 72.1
     if (shortestSide < 600) {
-      const double phoneMaxScale = 360.0 / _referenceWidth; // 0.9230769...
+      const double phoneMaxScale = 430.0 / _referenceWidth; // ~1.1026
       return raw.clamp(_minScale, phoneMaxScale).toDouble();
     }
 

@@ -280,3 +280,15 @@ class CreateAnnouncementRequest(BaseModel):
     # Prepared for future use (stored, not used by logic yet).
     is_force: Optional[bool] = None
     priority: Optional[int] = None
+
+
+# ── Analytics (lightweight event tracking) ──
+class UserActivity(Base):
+    __tablename__ = "user_activities"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    action = Column(String, nullable=False, index=True)  # login, study_view, forum_view, notes_view
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+    user = relationship("User")

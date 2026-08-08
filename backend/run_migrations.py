@@ -364,6 +364,9 @@ def migrate_indexes(conn) -> None:
         "CREATE INDEX IF NOT EXISTS idx_forum_comments_parent_comment_id ON forum_comments (parent_comment_id)",
         "CREATE INDEX IF NOT EXISTS idx_schedule_group_settings_college_group ON schedule_group_settings (college, \"group\")",
         "CREATE INDEX IF NOT EXISTS ix_user_seen_announcements_seen_at ON user_seen_announcements (seen_at)",
+        "CREATE INDEX IF NOT EXISTS idx_user_activities_user_created_at ON user_activities (user_id, created_at)",
+        "CREATE INDEX IF NOT EXISTS idx_user_activities_created_at ON user_activities (created_at)",
+        "CREATE INDEX IF NOT EXISTS idx_user_activities_action ON user_activities (action)",
     ]
     for ddl in indexes:
         create_index(conn, ddl)

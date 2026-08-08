@@ -56,6 +56,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _logout() async {
+    await _resetSessionAndRedirect();
+  }
+
+  Future<void> _resetSessionAndRedirect() async {
     // 1. Clear Local Controllers/Cache
     await context.read<ProfileController>().clearAll().catchError((_) {});
     await context.read<NotificationsController>().clearAll().catchError((_) {});
@@ -86,6 +90,103 @@ class _ProfileScreenState extends State<ProfileScreen> {
       context,
       MaterialPageRoute(builder: (_) => const LoginScreen()),
       (_) => false,
+    );
+  }
+
+  Future<void> _confirmLogout() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: Theme.of(dialogContext).colorScheme.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(
+            context.rs(24, min: 18, max: 28),
+          ),
+        ),
+        title: const Text("تسجيل الخروج"),
+        content: const Text("هل أنت متأكد أنك تريد تسجيل الخروج؟"),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text("إلغاء"),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(
+              "خروج",
+              style: TextStyle(
+                color: Theme.of(dialogContext).colorScheme.brightness ==
+                        Brightness.dark
+                    ? AppColors.danger
+                    : Colors.red.shade700,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    if (!mounted) return;
+    await _logout();
+  }
+
+  Future<void> _openEditProfile() async {
+    final me = context.read<ProfileController>().me;
+    if (me == null) return;
+    final updated = await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => EditProfileScreen(
+          api: widget.api,
+          token: widget.token,
+          initial: me,
+        ),
+      ),
+    );
+    if (updated == "deleted") {
+      // Account was deleted inside the edit screen → clear session and exit
+      if (!mounted) return;
+      await _resetSessionAndRedirect();
+      return;
+    }
+    if (updated == true) {
+      if (!mounted) return;
+      await context.read<ProfileController>().refresh(
+        token: widget.token,
+        api: widget.api,
+      );
+    }
+  }
+
+  Widget _headerActionButton({
+    required IconData icon,
+    required Color color,
+    required Color background,
+    required String tooltip,
+    required VoidCallback onTap,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: background,
+        shape: CircleBorder(
+          side: BorderSide(color: color.withAlpha(40)),
+        ),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: SizedBox(
+            width: context.rs(42, min: 36, max: 46),
+            height: context.rs(42, min: 36, max: 46),
+            child: Icon(
+              icon,
+              color: color,
+              size: context.rs(21, min: 18, max: 23),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -465,46 +566,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             title: "اسم المستخدم",
             value: uni,
           ),
-          SizedBox(height: context.rs(14, min: 10, max: 14)),
-          SizedBox(
-            width: double.infinity,
-            height: context.rs(50, min: 44, max: 50),
-            child: OutlinedButton.icon(
-              onPressed: () {
-                HapticFeedback.lightImpact();
-                _logout();
-              },
-              icon: Icon(
-                Icons.logout_outlined,
-                color: isDark ? AppColors.danger : Colors.red.shade700,
-                size: context.rs(22, min: 18, max: 22),
-              ),
-              label: Text(
-                "تسجيل خروج",
-                style: TextStyle(
-                  color: isDark ? AppColors.textPrimary : Colors.red.shade700,
-                  fontSize: context.sp(15, min: 13, max: 15),
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              style: OutlinedButton.styleFrom(
-                side: BorderSide(
-                  color: isDark 
-                      ? AppColors.danger.withAlpha(120)
-                      : Colors.red.shade700.withAlpha(80)
-                ),
-                backgroundColor: isDark 
-                    ? const Color(0xFF2A0F15).withAlpha(160)
-                    : Colors.red.shade50.withAlpha(120),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(
-                    context.rs(AppRadius.card, min: 20, max: 34),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          SizedBox(height: context.rs(92, min: 72, max: 92)),
+          SizedBox(height: context.rs(28, min: 20, max: 32)),
         ],
       );
     }
@@ -520,48 +582,44 @@ class _ProfileScreenState extends State<ProfileScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         foregroundColor: colorScheme.onSurface,
-      ),
-      floatingActionButton: me == null
-          ? null
-          : Padding(
-              padding: const EdgeInsets.only(bottom: 92),
-              child: FloatingActionButton.extended(
-                backgroundColor: colorScheme.primary,
-                foregroundColor: Colors.white,
-                elevation: isDark ? 0 : 4,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(context.rs(AppRadius.button, min: 14, max: 18)),
-               ),
-                icon: Icon(Icons.edit_outlined, size: 20, color: Colors.white),
-                label: Text(
-                  "تعديل",
-                  style: TextStyle(
-                    fontSize: context.sp(14, min: 12, max: 14),
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                onPressed: () async {
+        automaticallyImplyLeading: false,
+        leading: Padding(
+          padding: EdgeInsets.only(left: context.rs(8, min: 4, max: 12)),
+          child: Center(
+            child: _headerActionButton(
+              icon: Icons.edit_outlined,
+              color: colorScheme.primary,
+              background: isDark
+                  ? AppColors.componentNavy
+                  : colorScheme.surface.withAlpha(200),
+              tooltip: "تعديل الملف الشخصي",
+              onTap: () {
+                HapticFeedback.lightImpact();
+                _openEditProfile();
+              },
+            ),
+          ),
+        ),
+        actions: [
+          Padding(
+            padding: EdgeInsets.only(right: context.rs(8, min: 4, max: 12)),
+            child: Center(
+              child: _headerActionButton(
+                icon: Icons.logout_rounded,
+                color: isDark ? AppColors.danger : Colors.red.shade700,
+                background: isDark
+                    ? const Color(0xFF2A0F15).withAlpha(160)
+                    : Colors.red.shade50.withAlpha(160),
+                tooltip: "تسجيل الخروج",
+                onTap: () {
                   HapticFeedback.lightImpact();
-                  final updated = await Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => EditProfileScreen(
-                        api: widget.api,
-                        token: widget.token,
-                        initial: me,
-                      ),
-                    ),
-                  );
-                  if (updated == true) {
-                    if (!mounted) return;
-                    await context.read<ProfileController>().refresh(
-                      token: widget.token,
-                      api: widget.api,
-                    );
-                  }
+                  _confirmLogout();
                 },
               ),
             ),
+          ),
+        ],
+      ),
       body: Stack(
         children: [
           const AuroraBackground(),

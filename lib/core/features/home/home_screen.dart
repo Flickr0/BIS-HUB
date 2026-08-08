@@ -26,6 +26,7 @@ import "../profile/profile_api.dart";
 import "../../api/endpoints.dart";
 import "../study/repositories/schedule_repository_impl.dart";
 import "../study/study_api.dart";
+import "../admin/admin_dashboard_screen.dart" deferred as admin_dashboard;
 import "../assistant/assistant_chat_screen.dart" deferred as assistant;
 import "../forum/forum_subs_screen.dart" deferred as forum_subs;
 import "../gpa_calculator/gpa_calc.dart" deferred as gpa;
@@ -199,6 +200,17 @@ class _HomeScreenState extends State<HomeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(context.read<ForumSubsController>().ensureLoaded());
+    });
+    // Preload the frequently-opened screen libraries in the background so
+    // the first navigation to them opens instantly (prefetch pattern).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(notifications.loadLibrary());
+      unawaited(schedule.loadLibrary());
+      unawaited(profile_screen.loadLibrary());
+      unawaited(forum_subs.loadLibrary());
+      unawaited(assistant.loadLibrary());
+      unawaited(years.loadLibrary());
     });
     // RESPONSIVE DEBUG — prints once when HomeScreen opens
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -775,22 +787,97 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildHomeTab() {
-    final colorScheme = Theme.of(context).colorScheme;
-    final sectionSpacing = kIsWeb
-        ? context.rs(10, min: 6, max: 12)
-        : context.rs(14, min: 8, max: 18);
     final itemSpacing = kIsWeb
         ? context.rs(6, min: 4, max: 8)
         : context.rs(8, min: 6, max: 10);
-    final dotSpacing = kIsWeb
-        ? context.rs(4, min: 2, max: 6)
-        : context.rs(6, min: 3, max: 8);
     final contentPadding = EdgeInsets.only(
       top: kIsWeb
           ? context.rs(6, min: 4, max: 8)
           : context.rs(10, min: 8, max: 14),
       bottom: _bottomBarInset(context),
     );
+    final horizontalPadding =
+        AppResponsive.horizontalPagePadding(context);
+    final bottomInset = _bottomBarInset(context);
+
+    final sections = _buildHomeSections();
+
+    // Web keeps the original fixed-spacing layout (no stretching).
+    final Widget content;
+    if (kIsWeb) {
+      final sectionSpacing = context.rs(10, min: 6, max: 12);
+      content = ListView(
+        physics: const BouncingScrollPhysics(
+          parent: AlwaysScrollableScrollPhysics(),
+        ),
+        padding: contentPadding,
+        children: [
+          Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: horizontalPadding,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                sections[0],
+                sections[1],
+                SizedBox(height: sectionSpacing),
+                sections[2],
+                SizedBox(height: itemSpacing),
+                sections[3],
+                SizedBox(height: itemSpacing),
+                sections[4],
+                SizedBox(height: itemSpacing),
+                sections[5],
+                SizedBox(height: itemSpacing),
+              ],
+            ),
+          ),
+        ],
+      );
+    } else {
+      content = LayoutBuilder(
+        builder: (context, constraints) {
+          return SingleChildScrollView(
+            physics: const BouncingScrollPhysics(
+              parent: AlwaysScrollableScrollPhysics(),
+            ),
+            child: Padding(
+              padding: EdgeInsets.only(
+                left: horizontalPadding,
+                right: horizontalPadding,
+                top: contentPadding.top,
+                bottom: bottomInset,
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: constraints.maxHeight - bottomInset,
+                ),
+                child: IntrinsicHeight(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      sections[0],
+                      const Spacer(flex: 1),
+                      sections[1],
+                      const Spacer(flex: 2),
+                      sections[2],
+                      const Spacer(flex: 1),
+                      sections[3],
+                      SizedBox(height: itemSpacing),
+                      sections[4],
+                      SizedBox(height: itemSpacing),
+                      sections[5],
+                      const Spacer(flex: 1),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    }
 
     return Stack(
       children: [
@@ -803,129 +890,123 @@ class _HomeScreenState extends State<HomeScreen> {
               color: Theme.of(context).colorScheme.primary,
               backgroundColor: Theme.of(context).colorScheme.surface,
               child: RepaintBoundary(
-                child: ListView(
-                  physics: const BouncingScrollPhysics(
-                    parent: AlwaysScrollableScrollPhysics(),
-                  ),
-                  padding: contentPadding,
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: AppResponsive.horizontalPagePadding(context),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _buildHeader(),
-                          ValueListenableBuilder<_HomeScheduleViewState>(
-                            valueListenable: _scheduleState,
-                            builder: (context, scheduleState, _) {
-                              return Column(
-                                children: [
-                                  if (scheduleState.error != null) ...[
-                                    _buildInfoBanner(scheduleState.error!),
-                                    SizedBox(height: itemSpacing),
-                                  ],
-                                  _buildSectionHeader(),
-                                  SizedBox(height: itemSpacing + context.rs(6)),
-                                  SizedBox(
-                                    height: homeCardHeight(context),
-                                    child: _buildScheduleSection(
-                                      scheduleState,
-                                    ),
-                                  ),
-                                  SizedBox(height: dotSpacing),
-                                  SizedBox(
-                                    height: context.rs(6, min: 3, max: 7),
-                                    child: SchedulePageDots(
-                                      activePage: _activePage,
-                                      count: scheduleState.cards.length,
-                                    ),
-                                  ),
-                                ],
-                              );
-                            },
-                          ),
-                          SizedBox(height: sectionSpacing),
-                          Padding(
-                            padding: EdgeInsets.all(context.rs(8)),
-                            child: Text(
-                              AppStrings.quickServices,
-                              style: TextStyle(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.onSurface,
-                                fontSize: context.sp(18, min: 15, max: 20),
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                          SizedBox(height: itemSpacing),
-                          ActionCard(
-                            title: AppStrings.studyMaterials,
-                            subtitle: AppStrings.browseFilesHint,
-                            icon: Icons.menu_book_outlined,
-                            iconColor: Theme.of(context).colorScheme.tertiary,
-                            onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => DeferredPage(
-                                  loadLibrary: years.loadLibrary,
-                                  builder: () => years.YearsScreen(),
-                                ),
-                              ),
-                            ),
-                          ),
-                          SizedBox(height: itemSpacing),
-                          ActionCard(
-                            title: AppStrings.studentCommunity,
-                            subtitle: AppStrings.studentCommunityHint,
-                            icon: Icons.groups_outlined,
-                            iconColor: colorScheme.secondary,
-                            onTap: () {
-                              unawaited(
-                                context
-                                    .read<ForumSubsController>()
-                                    .ensureLoaded(),
-                              );
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => DeferredPage(
-                                    loadLibrary: forum_subs.loadLibrary,
-                                    builder: () =>
-                                        forum_subs.ForumSubsScreen(),
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                          SizedBox(height: itemSpacing),
-                          ActionCard(
-                            title: AppStrings.gpaCalculator,
-                            subtitle: AppStrings.gpaCalculatorHint,
-                            icon: Icons.leaderboard_outlined,
-                            iconColor: colorScheme.primary,
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => DeferredPage(
-                                  loadLibrary: gpa.loadLibrary,
-                                  builder: () => gpa.GpaCalculatorScreen(),
-                                ),
-                              ),
-                            ),
-                          ),
-                          SizedBox(height: itemSpacing),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+                child: content,
               ),
             ),
           ),
         ),
       ],
     );
+  }
+
+  /// Shared home sections:
+  /// [0] header, [1] schedule block, [2] quick services title,
+  /// [3] study card, [4] community card, [5] gpa card.
+  List<Widget> _buildHomeSections() {
+    final colorScheme = Theme.of(context).colorScheme;
+    final itemSpacing = kIsWeb
+        ? context.rs(6, min: 4, max: 8)
+        : context.rs(8, min: 6, max: 10);
+    final dotSpacing = kIsWeb
+        ? context.rs(4, min: 2, max: 6)
+        : context.rs(6, min: 3, max: 8);
+
+    return [
+      _buildHeader(),
+      ValueListenableBuilder<_HomeScheduleViewState>(
+        valueListenable: _scheduleState,
+        builder: (context, scheduleState, _) {
+          return Column(
+            children: [
+              if (scheduleState.error != null) ...[
+                _buildInfoBanner(scheduleState.error!),
+                SizedBox(height: itemSpacing),
+              ],
+              _buildSectionHeader(),
+              SizedBox(height: itemSpacing + context.rs(6)),
+              SizedBox(
+                height: homeCardHeight(context),
+                child: _buildScheduleSection(
+                  scheduleState,
+                ),
+              ),
+              SizedBox(height: dotSpacing),
+              SizedBox(
+                height: context.rs(6, min: 3, max: 7),
+                child: SchedulePageDots(
+                  activePage: _activePage,
+                  count: scheduleState.cards.length,
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+      Padding(
+        padding: EdgeInsets.all(context.rs(8)),
+        child: Text(
+          AppStrings.quickServices,
+          style: TextStyle(
+            color: Theme.of(
+              context,
+            ).colorScheme.onSurface,
+            fontSize: context.sp(18, min: 15, max: 20),
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      ),
+      ActionCard(
+        title: AppStrings.studyMaterials,
+        subtitle: AppStrings.browseFilesHint,
+        icon: Icons.menu_book_outlined,
+        iconColor: Theme.of(context).colorScheme.tertiary,
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => DeferredPage(
+              loadLibrary: years.loadLibrary,
+              builder: () => years.YearsScreen(),
+            ),
+          ),
+        ),
+      ),
+      ActionCard(
+        title: AppStrings.studentCommunity,
+        subtitle: AppStrings.studentCommunityHint,
+        icon: Icons.groups_outlined,
+        iconColor: colorScheme.secondary,
+        onTap: () {
+          unawaited(
+            context
+                .read<ForumSubsController>()
+                .ensureLoaded(),
+          );
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => DeferredPage(
+                loadLibrary: forum_subs.loadLibrary,
+                builder: () =>
+                    forum_subs.ForumSubsScreen(),
+              ),
+            ),
+          );
+        },
+      ),
+      ActionCard(
+        title: AppStrings.gpaCalculator,
+        subtitle: AppStrings.gpaCalculatorHint,
+        icon: Icons.leaderboard_outlined,
+        iconColor: colorScheme.primary,
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => DeferredPage(
+              loadLibrary: gpa.loadLibrary,
+              builder: () => gpa.GpaCalculatorScreen(),
+            ),
+          ),
+        ),
+      ),
+    ];
   }
 
   double _bottomBarHeight(BuildContext context) {
@@ -1041,6 +1122,10 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           SizedBox(width: context.rs(8, min: 4, max: 10)),
+          if (_me?["is_admin"] == true) ...[
+            _buildHeaderAdminButton(avatarSize),
+            SizedBox(width: context.rs(8, min: 4, max: 10)),
+          ],
           AnimatedThemeButton(
             size: avatarSize,
             onTap: _showAppearanceSheet,
@@ -1150,6 +1235,43 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildHeaderAdminButton(double size) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final isDark = colorScheme.brightness == Brightness.dark;
+
+    return GestureDetector(
+      onTap: _openAdminDashboard,
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: isDark ? colorScheme.primary.withAlpha(30) : colorScheme.primary.withAlpha(20),
+          border: Border.all(
+            color: isDark ? colorScheme.primary.withAlpha(100) : colorScheme.primary.withAlpha(60),
+          ),
+        ),
+        child: Icon(
+          Icons.admin_panel_settings_rounded,
+          size: context.rs(20, min: 17, max: 22),
+          color: colorScheme.primary,
+        ),
+      ),
+    );
+  }
+
+  void _openAdminDashboard() {
+    HapticFeedback.lightImpact();
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => DeferredPage(
+          loadLibrary: admin_dashboard.loadLibrary,
+          builder: () => admin_dashboard.AdminDashboardScreen(),
+        ),
       ),
     );
   }

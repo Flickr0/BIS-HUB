@@ -45,14 +45,48 @@ class _DeferredPageState extends State<DeferredPage> {
         return Stack(
           children: [
             const AuroraBackground(),
-            Center(
-              child: CircularProgressIndicator(
-                color: Theme.of(context).colorScheme.primary,
-              ),
-            ),
+            _buildSkeleton(context),
           ],
         );
       },
+    );
+  }
+
+  Widget _buildSkeleton(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final isDark = colorScheme.brightness == Brightness.dark;
+    final base = colorScheme.onSurface.withAlpha(isDark ? 22 : 12);
+
+    Widget box(double width, double height, {double radius = 16}) {
+      return Container(
+        width: width,
+        height: height,
+        decoration: BoxDecoration(
+          color: base,
+          borderRadius: BorderRadius.circular(radius),
+        ),
+      );
+    }
+
+    return ListView(
+      physics: const NeverScrollableScrollPhysics(),
+      padding: EdgeInsets.symmetric(
+        horizontal: 20,
+        vertical: 16,
+      ),
+      children: [
+        Center(child: box(96, 96, radius: 48)),
+        const SizedBox(height: 14),
+        Center(child: box(160, 18, radius: 9)),
+        const SizedBox(height: 22),
+        box(double.infinity, 110),
+        const SizedBox(height: 12),
+        box(double.infinity, 74),
+        const SizedBox(height: 12),
+        box(double.infinity, 74),
+        const SizedBox(height: 12),
+        box(double.infinity, 74),
+      ],
     );
   }
 }

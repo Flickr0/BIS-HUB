@@ -24,9 +24,9 @@ double homeCardHeight(BuildContext context) {
     return context.rs(214, min: 194, max: 224);
   }
   if (isCompactHomeWidth(context)) {
-    return context.rs(236, min: 206, max: 270);
+    return context.rs(222, min: 196, max: 254);
   }
-  return context.rs(252, min: 214, max: 286);
+  return context.rs(240, min: 204, max: 272);
 }
 
 // ── Field pickers ──

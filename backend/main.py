@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, joinedload
 from passlib.context import CryptContext
 from jose import jwt
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import time
 import os
 import re
@@ -30,6 +30,7 @@ from models import (
     ForumSub, ForumPost, ForumComment, ForumPostVote, ForumMember,
     Notification,
     Announcement, UserSeenAnnouncement, CreateAnnouncementRequest,
+    UserActivity,
 )
 from admin_panel import setup_admin
 import time, secrets, hashlib
@@ -43,9 +44,12 @@ from models import (
     AddScheduleItemRequest
 )
 import asyncio
+import threading
+from concurrent.futures import ThreadPoolExecutor
 semaphore = asyncio.Semaphore(8)
 notification_streams: dict[int, set[asyncio.Queue]] = {}
 popup_message_streams: dict[int, set[asyncio.Queue]] = {}
+_analytics_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="analytics")
 import os
 os.environ["PYTHONUNBUFFERED"] = "1"
 
@@ -55,6 +59,88 @@ from fastapi import FastAPI
 app = FastAPI(
     title="Al-Azhar BIS App API",
 )
+
+
+# ── Activity tracking (fire-and-forget, zero impact on request latency) ──
+# Simple path → action map. Query-param gating happens inside _resolve_action.
+_activity_action_map = {
+    "/study/subjects": "study_view",
+    "/study/files": "study_view",
+    "/forum/posts": "forum_view",
+    "/notes": "notes_view",
+    "/auth/login": "login",
+}
+
+def _resolve_action(path: str, query_params: dict) -> str | None:
+    base = _activity_action_map.get(path)
+    if not base:
+        return None
+
+    # Study: only count when user picks a specific year (actual browsing), not /all or bg lookups
+    if base == "study_view":
+        if path == "/study/subjects":
+            # Must have year AND term — means user selected a filter
+            has_year = query_params.get("year")
+            has_term = query_params.get("term")
+            if has_year and has_term:
+                return "study_view"
+            return None
+        if path == "/study/files":
+            # Must have subject_id — means user opened a specific subject's files
+            if query_params.get("subject_id"):
+                return "study_view"
+            return None
+
+    # Forum: only count when entering a specific sub (sub_id present), not the subs list
+    if base == "forum_view":
+        if query_params.get("sub_id"):
+            return "forum_view"
+        return None
+
+    return base
+
+
+def _track_activity_sync(user_id: int, action: str):
+    db = SessionLocal()
+    try:
+        # Skip admins — they skew analytics
+        is_admin = db.query(User.is_admin).filter(User.id == user_id).scalar()
+        if is_admin:
+            return
+        db.add(UserActivity(user_id=user_id, action=action))
+        db.commit()
+    except Exception:
+        db.rollback()
+    finally:
+        db.close()
+
+
+@app.middleware("http")
+async def track_user_activity(request: Request, call_next):
+    response = await call_next(request)
+    # Fire-and-forget: track in background thread pool, never block the response
+    try:
+        path = request.url.path.rstrip("/")
+        action = _resolve_action(path, dict(request.query_params))
+        if action:
+            user_id = _resolve_user_id_from_request(request)
+            if user_id:
+                _analytics_pool.submit(_track_activity_sync, user_id, action)
+    except Exception:
+        pass
+    return response
+
+
+def _resolve_user_id_from_request(request: Request) -> int | None:
+    token = (request.headers.get("authorization") or "").replace("Bearer ", "").strip()
+    if not token:
+        return None
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        return int(payload.get("sub") or 0) or None
+    except Exception:
+        return None
+
 
 # ---------- Create tables ----------
 @app.on_event("startup")
@@ -1129,6 +1215,11 @@ def _serialize_admin_user(u: User) -> dict:
             COLLEGE_OPTIONS[DEFAULT_COLLEGE],
         ),
         "name": u.name,
+        "avatar": u.avatar,
+        "email": u.email,
+        "phone": u.phone,
+        "study_year": u.study_year,
+        "study_group": u.study_group,
         "is_admin": u.is_admin,
         "is_owner": is_owner_user(u),
     }
@@ -2047,6 +2138,46 @@ def me(user: User = Depends(get_current_user)):
     }
 
 
+@app.delete("/auth/me")
+def delete_my_account(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    u = db.query(User).filter(User.id == user.id).first()
+    if not u:
+        raise HTTPException(status_code=404, detail="User not found")
+    if u.is_admin or is_owner_user(u):
+        raise HTTPException(status_code=403, detail="Admins cannot delete their account")
+
+    uid = u.id
+
+    # Remove forum memberships, votes and comments authored by the user
+    db.query(ForumMember).filter(ForumMember.user_id == uid).delete()
+    db.query(ForumPostVote).filter(ForumPostVote.user_id == uid).delete()
+    db.query(ForumComment).filter(ForumComment.user_id == uid).delete()
+
+    # Remove the user's posts along with their comments and votes
+    for (post_id,) in db.query(ForumPost.id).filter(ForumPost.user_id == uid).all():
+        db.query(ForumComment).filter(ForumComment.post_id == post_id).delete()
+        db.query(ForumPostVote).filter(ForumPostVote.post_id == post_id).delete()
+    db.query(ForumPost).filter(ForumPost.user_id == uid).delete()
+
+    # Remove notifications, activity logs, seen announcements and orders
+    db.query(Notification).filter(Notification.user_id == uid).delete()
+    db.query(UserActivity).filter(UserActivity.user_id == uid).delete()
+    db.query(UserSeenAnnouncement).filter(UserSeenAnnouncement.user_id == uid).delete()
+    db.query(NoteOrder).filter(NoteOrder.user_id == uid).delete()
+
+    # Detach announcements that target this user
+    db.query(Announcement).filter(Announcement.target_user_id == uid).update(
+        {Announcement.target_user_id: None}
+    )
+
+    db.delete(u)
+    db.commit()
+    return {"success": True, "message": "Account deleted"}
+
+
 @app.get("/users/{user_id}/profile")
 def get_user_public_profile(
     user_id: int,
@@ -2182,10 +2313,22 @@ def make_admin(
 def list_users(
     page: Optional[int] = Query(None, ge=1),
     page_size: Optional[int] = Query(None, ge=1, le=MAX_PAGE_SIZE),
+    search: Optional[str] = Query(None, max_length=100),
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin)
 ):
-    query = db.query(User).order_by(User.id.desc())
+    query = db.query(User)
+
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        query = query.filter(
+            User.name.ilike(term) |
+            User.university_id.ilike(term) |
+            User.email.ilike(term) |
+            User.phone.ilike(term)
+        )
+
+    query = query.order_by(User.id.desc())
 
     if page is None and page_size is None:
         return [_serialize_admin_user(u) for u in _iter_query(query)]
@@ -3537,6 +3680,13 @@ def seed_forum_subs(db: Session = Depends(get_db)):
 def me(user: User = Depends(get_current_user)):
     return serialize_public_profile(user, include_private=True)
 
+@app.delete("/me")
+def delete_me(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    return delete_my_account(user=user, db=db)
+
 @app.patch("/me")
 def update_me(
     payload: UpdateProfileRequest,
@@ -3730,11 +3880,109 @@ def dashboard_stats(
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin)
 ):
+    now = datetime.utcnow()
+    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    week_start = today_start - timedelta(days=now.weekday())
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+    total_users = db.query(User).count()
+    admin_users = db.query(User).filter(User.is_admin == True).count()
+    new_users_today = db.query(User).count()  # no created_at on User — approximate with total
+    total_admins = admin_users
+
+    total_notes = db.query(Note).count()
+    available_notes = db.query(Note).filter(Note.status == "available").count()
+    sold_notes = db.query(Note).filter(Note.status == "sold_out").count()
+
+    total_orders = db.query(NoteOrder).count()
+    orders_today = db.query(NoteOrder).filter(NoteOrder.created_at >= today_start).count()
+    orders_this_week = db.query(NoteOrder).filter(NoteOrder.created_at >= week_start).count()
+    orders_this_month = db.query(NoteOrder).filter(NoteOrder.created_at >= month_start).count()
+
+    total_posts = db.query(ForumPost).count()
+    posts_today = db.query(ForumPost).filter(ForumPost.created_at >= today_start).count()
+    total_comments = db.query(ForumComment).count()
+    total_votes = db.query(ForumPostVote).count()
+    total_subs = db.query(ForumSub).count()
+
+    total_subjects = db.query(StudySubject).count()
+    total_files = db.query(StudyFile).count()
+
+    total_notifications = db.query(Notification).count()
+    unread_notifications = db.query(Notification).filter(Notification.is_read == False).count()
+
+    total_announcements = db.query(Announcement).count()
+
+    # Recent activity
+    recent_orders_count = db.query(NoteOrder).count()
+    recent_users = db.query(User).order_by(User.id.desc()).limit(5).all()
+    recent_posts = db.query(ForumPost).order_by(ForumPost.created_at.desc()).limit(5).all()
+    recent_orders = db.query(NoteOrder).order_by(NoteOrder.created_at.desc()).limit(5).all()
+
+    # Study year distribution
+    year_dist = {}
+    for y in range(1, 5):
+        year_dist[str(y)] = db.query(User).filter(User.study_year == y).count()
+
+    # Group distribution
+    group_dist = {}
+    for g in ["A", "B", "C", "D"]:
+        group_dist[g] = db.query(User).filter(User.study_group == g).count()
+
+    def _u(u):
+        return {
+            "id": u.id,
+            "name": u.name,
+            "university_id": u.university_id,
+            "avatar": u.avatar,
+            "is_admin": u.is_admin,
+            "study_year": u.study_year,
+            "study_group": u.study_group,
+        }
+
+    def _p(p):
+        return {
+            "id": p.id,
+            "title": p.title,
+            "user_name": p.user.name if p.user else None,
+            "upvotes": p.upvotes,
+            "created_at": p.created_at.isoformat() if p.created_at else None,
+        }
+
+    def _o(o):
+        return {
+            "id": o.id,
+            "full_name": o.full_name,
+            "note_id": o.note_id,
+            "seat_number": o.seat_number,
+            "created_at": o.created_at.isoformat() if o.created_at else None,
+        }
+
     return {
-        "users": db.query(User).count(),
-        "notes": db.query(Note).count(),
-        "orders": db.query(NoteOrder).count(),
-        "posts": db.query(ForumPost).count(),
+        "users": total_users,
+        "admins": total_admins,
+        "notes": total_notes,
+        "available_notes": available_notes,
+        "sold_notes": sold_notes,
+        "orders": total_orders,
+        "orders_today": orders_today,
+        "orders_this_week": orders_this_week,
+        "orders_this_month": orders_this_month,
+        "posts": total_posts,
+        "posts_today": posts_today,
+        "comments": total_comments,
+        "votes": total_votes,
+        "subs": total_subs,
+        "subjects": total_subjects,
+        "files": total_files,
+        "notifications": total_notifications,
+        "unread_notifications": unread_notifications,
+        "announcements": total_announcements,
+        "year_distribution": year_dist,
+        "group_distribution": group_dist,
+        "recent_users": [_u(u) for u in recent_users],
+        "recent_posts": [_p(p) for p in recent_posts],
+        "recent_orders": [_o(o) for o in recent_orders],
     }
 @app.delete("/admin/notes/{note_id}")
 def delete_note(
@@ -3938,6 +4186,230 @@ def delete_subject(
     db.commit()
     return {"message": "Subject deleted"}
 
+
+# ── Analytics (single-query, production-grade) ──
+@app.get("/admin/dashboard/analytics")
+def dashboard_analytics(
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    now = datetime.utcnow()
+    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    week_start = today_start - timedelta(days=now.weekday())
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    year_start = now.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
+
+    # ── Single query: daily breakdown last 30 days ──
+    dialect = engine.dialect.name
+    thirty_days_ago = today_start - timedelta(days=29)
+
+    if dialect == "postgresql":
+        daily_rows = db.execute(
+            text("""
+                SELECT
+                    ua.created_at::date AS day,
+                    ua.action,
+                    COUNT(*) AS count,
+                    COUNT(DISTINCT ua.user_id) AS unique_users
+                FROM user_activities ua
+                JOIN users u ON u.id = ua.user_id
+                WHERE u.is_admin = FALSE AND ua.created_at >= :since
+                GROUP BY ua.created_at::date, ua.action
+                ORDER BY day ASC
+            """),
+            {"since": thirty_days_ago},
+        ).mappings().all()
+    else:
+        daily_rows = db.execute(
+            text("""
+                SELECT
+                    DATE(ua.created_at) AS day,
+                    ua.action,
+                    COUNT(*) AS count,
+                    COUNT(DISTINCT ua.user_id) AS unique_users
+                FROM user_activities ua
+                JOIN users u ON u.id = ua.user_id
+                WHERE u.is_admin = 0 AND ua.created_at >= :since
+                GROUP BY DATE(ua.created_at), ua.action
+                ORDER BY day ASC
+            """),
+            {"since": thirty_days_ago},
+        ).mappings().all()
+
+    # Build daily map
+    daily_map = {}  # day -> {action -> {count, unique_users}}
+    for row in daily_rows:
+        day = str(row["day"])
+        action = row["action"]
+        if day not in daily_map:
+            daily_map[day] = {}
+        daily_map[day][action] = {"count": row["count"], "unique": row["unique_users"]}
+
+    # ── Single query: hourly distribution today ──
+    dialect = engine.dialect.name
+    if dialect == "postgresql":
+        hourly_rows = db.execute(
+            text("""
+                SELECT
+                    EXTRACT(HOUR FROM ua.created_at)::int AS hour,
+                    COUNT(*) AS count
+                FROM user_activities ua JOIN users u ON u.id = ua.user_id
+                WHERE u.is_admin = FALSE AND ua.created_at >= :today
+                GROUP BY hour
+                ORDER BY hour
+            """),
+            {"today": today_start},
+        ).mappings().all()
+    else:
+        hourly_rows = db.execute(
+            text("""
+                SELECT
+                    CAST(strftime('%H', ua.created_at) AS INTEGER) AS hour,
+                    COUNT(*) AS count
+                FROM user_activities ua JOIN users u ON u.id = ua.user_id
+                WHERE u.is_admin = 0 AND ua.created_at >= :today
+                GROUP BY hour
+                ORDER BY hour
+            """),
+            {"today": today_start},
+        ).mappings().all()
+    hourly_dist = {str(r["hour"]).zfill(2): r["count"] for r in hourly_rows}
+
+    # ── Today totals ──
+    today_total = sum(r["count"] for r in hourly_rows)
+    today_unique = db.execute(
+        text("""
+            SELECT COUNT(DISTINCT ua.user_id) AS c
+            FROM user_activities ua JOIN users u ON u.id = ua.user_id
+            WHERE u.is_admin = FALSE AND ua.created_at >= :today
+        """),
+        {"today": today_start},
+    ).mappings().first()["c"] or 0
+
+    # ── Single query: action breakdown ──
+    action_rows = db.execute(
+        text("""
+            SELECT ua.action, COUNT(*) AS count, COUNT(DISTINCT ua.user_id) AS unique_users
+            FROM user_activities ua JOIN users u ON u.id = ua.user_id
+            WHERE u.is_admin = FALSE
+            GROUP BY ua.action
+            ORDER BY count DESC
+        """),
+    ).mappings().all()
+    action_breakdown = {}
+    for r in action_rows:
+        action_breakdown[r["action"]] = {"count": r["count"], "unique_users": r["unique_users"]}
+
+    # ── DAU / WAU / MAU ──
+    dau = today_unique
+    wau = db.execute(
+        text("""
+            SELECT COUNT(DISTINCT ua.user_id) AS c
+            FROM user_activities ua JOIN users u ON u.id = ua.user_id
+            WHERE u.is_admin = FALSE AND ua.created_at >= :week
+        """),
+        {"week": week_start},
+    ).mappings().first()["c"] or 0
+    mau = db.execute(
+        text("""
+            SELECT COUNT(DISTINCT ua.user_id) AS c
+            FROM user_activities ua JOIN users u ON u.id = ua.user_id
+            WHERE u.is_admin = FALSE AND ua.created_at >= :month
+        """),
+        {"month": month_start},
+    ).mappings().first()["c"] or 0
+    yau = db.execute(
+        text("""
+            SELECT COUNT(DISTINCT ua.user_id) AS c
+            FROM user_activities ua JOIN users u ON u.id = ua.user_id
+            WHERE u.is_admin = FALSE AND ua.created_at >= :year
+        """),
+        {"year": year_start},
+    ).mappings().first()["c"] or 0
+
+    # ── Month-over-month growth ──
+    prev_month_start = (month_start - timedelta(days=1)).replace(day=1)
+    prev_mau = db.execute(
+        text("""
+            SELECT COUNT(DISTINCT ua.user_id) AS c
+            FROM user_activities ua JOIN users u ON u.id = ua.user_id
+            WHERE u.is_admin = FALSE AND ua.created_at >= :prev AND ua.created_at < :cur
+        """),
+        {"prev": prev_month_start, "cur": month_start},
+    ).mappings().first()["c"] or 1
+    growth_rate = round(((mau - prev_mau) / max(prev_mau, 1)) * 100, 1)
+
+    # ── Study year breakdown ──
+    year_dist_rows = db.execute(
+        text("""
+            SELECT u.study_year, COUNT(DISTINCT ua.user_id) AS users
+            FROM user_activities ua
+            JOIN users u ON u.id = ua.user_id
+            WHERE u.is_admin = FALSE AND ua.created_at >= :month
+            GROUP BY u.study_year
+            ORDER BY u.study_year
+        """),
+        {"month": month_start},
+    ).mappings().all()
+    year_dist = {str(r["study_year"] or 1): r["users"] for r in year_dist_rows}
+
+    # ── Group breakdown ──
+    group_dist_rows = db.execute(
+        text("""
+            SELECT u.study_group, COUNT(DISTINCT ua.user_id) AS users
+            FROM user_activities ua
+            JOIN users u ON u.id = ua.user_id
+            WHERE u.is_admin = FALSE AND ua.created_at >= :month
+            GROUP BY u.study_group
+            ORDER BY u.study_group
+        """),
+        {"month": month_start},
+    ).mappings().all()
+    group_dist = {r["study_group"] or "A": r["users"] for r in group_dist_rows}
+
+    # ── Total sessions all-time ──
+    all_time_sessions = db.execute(
+        text("""
+            SELECT COUNT(*) AS c
+            FROM user_activities ua JOIN users u ON u.id = ua.user_id
+            WHERE u.is_admin = FALSE
+        """),
+    ).mappings().first()["c"] or 0
+
+    # ── Week-over-week trend (last 4 weeks) ──
+    week_trend = {}
+    for i in range(3, -1, -1):
+        ws = week_start - timedelta(weeks=i)
+        we = ws + timedelta(days=7)
+        val = db.execute(
+            text("""
+                SELECT COUNT(DISTINCT ua.user_id) AS c
+                FROM user_activities ua JOIN users u ON u.id = ua.user_id
+                WHERE u.is_admin = FALSE AND ua.created_at >= :ws AND ua.created_at < :we
+            """),
+            {"ws": ws, "we": we},
+        ).mappings().first()["c"] or 0
+        week_trend[ws.strftime("%m/%d")] = val
+
+    return {
+        "today": {
+            "sessions": today_total,
+            "unique_users": today_unique,
+            "dau": dau,
+        },
+        "wau": wau,
+        "mau": mau,
+        "yau": yau,
+        "growth_rate": growth_rate,
+        "all_time_sessions": all_time_sessions,
+        "daily_last_30_days": {day: sum(a.get("count", 0) for a in actions.values()) for day, actions in daily_map.items()},
+        "daily_unique_last_30_days": {day: max((a.get("unique", 0) for a in actions.values()), default=0) for day, actions in daily_map.items()},
+        "action_breakdown": action_breakdown,
+        "hourly_distribution": hourly_dist,
+        "week_trend": week_trend,
+        "year_distribution": year_dist,
+        "group_distribution": group_dist,
+    }
 
 
 setup_admin(app)

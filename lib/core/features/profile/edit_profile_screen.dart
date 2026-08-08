@@ -49,6 +49,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   String? _studyGroup;
 
   bool saving = false;
+  bool _deletingAccount = false;
 
   String _extractApiError(dynamic data) {
     if (data is Map<String, dynamic>) {
@@ -248,6 +249,75 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       );
     } finally {
       if (mounted) setState(() => saving = false);
+    }
+  }
+
+  Future<void> _confirmDeleteAccount() async {
+    final colorScheme = Theme.of(context).colorScheme;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: colorScheme.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(
+            context.rs(24, min: 18, max: 28),
+          ),
+        ),
+        title: Text(
+          "حذف الحساب",
+          style: TextStyle(
+            color: colorScheme.brightness == Brightness.dark
+                ? AppColors.danger
+                : Colors.red.shade700,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        content: const Text(
+          "هل أنت متأكد؟ سيتم حذف حسابك نهائياً مع جميع بياناتك "
+          "(منشوراتك، تعليقاتك، طلباتك وإشعاراتك) ولا يمكن التراجع عن هذا الإجراء.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text("إلغاء"),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(
+              "حذف نهائي",
+              style: TextStyle(
+                color: colorScheme.brightness == Brightness.dark
+                    ? AppColors.danger
+                    : Colors.red.shade700,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    if (!mounted) return;
+
+    setState(() => _deletingAccount = true);
+    try {
+      await widget.api.deleteAccount(token: widget.token);
+      if (!mounted) return;
+      // "deleted" marker → profile screen clears session and redirects to login
+      Navigator.pop(context, "deleted");
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            "فشل حذف الحساب: $e",
+            style: const TextStyle(color: Colors.white),
+          ),
+          backgroundColor: colorScheme.surface,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _deletingAccount = false);
     }
   }
 
@@ -578,6 +648,48 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                               ),
                       ),
                     ),
+                    if (widget.initial["is_owner"] != true) ...[
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        height: context.rs(48, min: 44, max: 52),
+                        child: OutlinedButton.icon(
+                          onPressed: saving || _deletingAccount
+                              ? null
+                              : _confirmDeleteAccount,
+                          icon: _deletingAccount
+                              ? SizedBox(
+                                  width: context.rs(18, min: 16, max: 20),
+                                  height: context.rs(18, min: 16, max: 20),
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.redAccent,
+                                  ),
+                                )
+                              : const Icon(Icons.delete_forever_rounded),
+                          label: Text(
+                            _deletingAccount
+                                ? "جارٍ الحذف..."
+                                : "حذف الحساب نهائياً",
+                            style: TextStyle(
+                              fontSize: context.sp(14, min: 12, max: 15),
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.redAccent,
+                            side: BorderSide(
+                              color: Colors.redAccent.withAlpha(140),
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(
+                                context.rs(AppRadius.button, min: 14, max: 18),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                 ],
               ),
             ),

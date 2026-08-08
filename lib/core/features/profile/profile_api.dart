@@ -15,6 +15,26 @@ class ProfileApi {
     return Map<String, dynamic>.from(res.data);
   }
 
+  Future<void> deleteAccount({required String token}) async {
+    Future<Response> deleteAt(String path) => dio.delete(
+      path,
+      options: Options(
+        headers: {"Authorization": "Bearer $token"},
+      ),
+    );
+
+    try {
+      await deleteAt("/me");
+    } on DioException catch (e) {
+      final status = e.response?.statusCode ?? 0;
+      if (status == 404 || status == 405) {
+        await deleteAt("/auth/me");
+      } else {
+        rethrow;
+      }
+    }
+  }
+
   Future<Map<String, dynamic>> updateMe({
     required String token,
     String? fullName,
